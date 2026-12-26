@@ -16,7 +16,6 @@ public partial class MainWindow : Window
 {
     private enum Override { None, Gpu, GpuTemperature, Keyboard, Temperature, Stapm, Spl, Fpl }
     private Color color = Color.FromRgb(102, 192, 244);
-    private int gpuMaximum = 3105;
     private LiveSettings live;
     private AppSettings saved = AppSettings.Read();
     private bool hardwareRead;
@@ -28,7 +27,6 @@ public partial class MainWindow : Window
     private bool closing;
     private bool loaded;
     private bool seeding;
-    private DateTimeOffset retryAfter;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer keyboardTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly Dictionary<TextBox, CheckBox> limitFields;
@@ -92,8 +90,8 @@ public partial class MainWindow : Window
     {
         if (!Hardware.IsNitro)
         {
-            if (IsVisible) ShowError(T("Этот выпуск рассчитан на Acer Nitro AN16-41.",
-                "This build supports the Acer Nitro AN16-41."));
+            if (IsVisible) ShowError(T("Для запуска нужен совместимый ноутбук Acer Nitro.",
+                "A compatible Acer Nitro laptop is required."));
             Close();
             return;
         }
@@ -173,9 +171,27 @@ public partial class MainWindow : Window
 
     private void UpdateReadings()
     {
-        Gpu.ToolTip = T($"400–{gpuMaximum} МГц. Введите 0 для сброса лимита.",
-            $"400–{gpuMaximum} MHz. Enter 0 to reset the limit.");
         if (!hardwareRead) return;
+        Gpu.ToolTip = live.ClockAvailable
+            ? T($"400–{live.GpuMaximum} МГц. Введите 0 для сброса лимита.",
+                $"400–{live.GpuMaximum} MHz. Enter 0 to reset the limit.")
+            : T("Лимит частоты недоступен", "Frequency limit unavailable");
+
+        void EnableLimit(TextBox input, bool supported)
+        {
+            input.IsEnabled = limitFields[input].IsEnabled = supported;
+        }
+        EnableLimit(Temperature, live.Apu.Temperature > 0);
+        EnableLimit(Stapm, live.Apu.Stapm > 0);
+        EnableLimit(Spl, live.Apu.Spl > 0);
+        EnableLimit(Fpl, live.Apu.Fpl > 0);
+        EnableLimit(Gpu, live.ClockAvailable);
+        EnableLimit(GpuTemperature, live.GpuThermal.HasValue);
+        Battery.IsEnabled = !batteryChanging && live.Battery.HasValue;
+        Balanced.IsEnabled = live.FanAvailable(1);
+        Turbo.IsEnabled = live.FanAvailable(5);
+        Fan.IsEnabled = live.FanAvailable(1) || live.FanAvailable(5);
+        ChangeKeyboard.IsEnabled = KeyboardControls.IsEnabled = live.Keyboard.HasValue;
         FanState.Text = live.Fan switch
         {
             1 => CurrentLabel(T("Сбалансированный", "Balanced")),
@@ -196,7 +212,6 @@ public partial class MainWindow : Window
         FplNow.Text = Current(live.Apu.Fpl, T("Вт", "W"));
         GpuNow.Text = live.Gpu == 0 ? T("Без лимита", "Limit off") : Current(live.Gpu, T("МГц", "MHz"));
         GpuTemperatureNow.Text = Current(live.GpuThermal?.Target, "°C");
-        GpuTemperature.IsEnabled = ChangeGpuTemperature.IsEnabled = live.GpuThermal.HasValue;
         GpuTemperature.ToolTip = live.GpuThermal is { } thermal
             ? T($"{thermal.Minimum}–{thermal.Maximum} °C. Штатная цель: {thermal.Default} °C.",
                 $"{thermal.Minimum}–{thermal.Maximum} °C. Default target: {thermal.Default} °C.")
@@ -257,12 +272,9 @@ public partial class MainWindow : Window
         try
         {
             SettingsProfile? target = manual ?? (maintain ? saved.Profile?.ActiveOverrides() : null);
-            bool retry = target != null && DateTimeOffset.UtcNow >= retryAfter;
-            if (retry) retryAfter = DateTimeOffset.UtcNow.AddSeconds(30);
-            var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, retry, restoreApu, restoreKeyboard, onlyBackground));
+            var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, restoreApu, restoreKeyboard, onlyBackground));
             if (!onlyBackground) live = result.State;
             hardwareRead = true;
-            gpuMaximum = result.State.GpuMaximum ?? gpuMaximum;
             if (tray != null)
                 tray.Text = result.Errors.Count == 0 ? "Nitro Mini" : T("Nitro Mini — есть ошибки", "Nitro Mini — settings error");
             if (interactive && result.Errors.Count > 0 && !closing)
@@ -444,6 +456,7 @@ public partial class MainWindow : Window
     private void CommitLimit(TextBox input, bool toggled = false, bool reportErrors = false)
     {
         if (seeding || closing || !Settings.IsEnabled) return;
+        if (!input.IsEnabled) return;
         CheckBox check = limitFields[input];
         if (!toggled && check.IsChecked != true) return;
 
@@ -458,7 +471,7 @@ public partial class MainWindow : Window
                 nameof(GpuTemperature) => (Override.GpuTemperature, T("Температура GPU", "GPU temperature"),
                     live.GpuThermal?.Minimum ?? 1, live.GpuThermal?.Maximum ?? 120,
                     profile => profile.GpuTemperature, (profile, value) => profile with { GpuTemperature = value }),
-                nameof(Gpu) => (Override.Gpu, "NVIDIA GPU", 400, gpuMaximum, profile => profile.Gpu, (profile, value) => profile with { Gpu = value }),
+                nameof(Gpu) => (Override.Gpu, "NVIDIA GPU", 400, live.GpuMaximum.GetValueOrDefault(), profile => profile.Gpu, (profile, value) => profile with { Gpu = value }),
                 _ => throw new ArgumentOutOfRangeException(nameof(input))
             };
         int? previous = field.Read(saved.Profile ?? SettingsProfile.Empty);
@@ -490,6 +503,7 @@ public partial class MainWindow : Window
     private void Battery_Toggled(object sender, RoutedEventArgs e)
     {
         if (!loaded || seeding || closing || !Settings.IsEnabled) return;
+        if (!Battery.IsEnabled) return;
         bool enable = Battery.IsChecked == true;
         batteryChanging = true;
         Battery.IsEnabled = false;
@@ -497,7 +511,7 @@ public partial class MainWindow : Window
         {
             batteryChanging = false;
             ShowCheckedState(Battery, live.Battery);
-            Battery.IsEnabled = true;
+            Battery.IsEnabled = live.Battery.HasValue;
         });
     }
 
@@ -506,7 +520,7 @@ public partial class MainWindow : Window
         if (!loaded || seeding || closing || !Settings.IsEnabled) return;
         int selected = Fan.SelectedIndex;
         int? fan = selected switch { 0 => 1, 1 => 5, _ => null };
-        if (!fan.HasValue) return;
+        if (!fan.HasValue || !live.FanAvailable(fan.Value)) return;
         QueueChange(profile => profile with { Fan = fan }, apply: true, success =>
         {
             if (success || Fan.SelectedIndex != selected) return;
@@ -534,7 +548,7 @@ public partial class MainWindow : Window
     private void CommitKeyboard()
     {
         keyboardTimer.Stop();
-        if (seeding || closing || !Settings.IsEnabled) return;
+        if (seeding || closing || !Settings.IsEnabled || !ChangeKeyboard.IsEnabled) return;
         bool enabled = ChangeKeyboard.IsChecked == true;
         int? rgb = enabled ? color.R | color.G << 8 | color.B << 16 : null;
         int? brightness = enabled ? (int)Brightness.Value : null;

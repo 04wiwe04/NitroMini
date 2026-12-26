@@ -85,13 +85,37 @@ internal sealed record AppSettings(SettingsProfile? Profile, RestorePoints? Orig
 }
 
 internal readonly record struct LiveSettings(ApuState Apu, int? Gpu, int? GpuMaximum,
-    int? Fan, bool? Battery, KeyboardState? Keyboard, GpuThermalState? GpuThermal);
+    int? Fan, bool? Battery, KeyboardState? Keyboard, GpuThermalState? GpuThermal, FanProfiles Profiles = FanProfiles.None)
+{
+    internal bool FanAvailable(int mode) => Fan.HasValue && mode switch
+    {
+        1 => Profiles.HasFlag(FanProfiles.Balanced),
+        5 => Profiles.HasFlag(FanProfiles.Turbo),
+        _ => false
+    };
+
+    internal bool ClockAvailable => Gpu.HasValue && GpuMaximum is >= 400;
+    internal SettingsProfile Supported(SettingsProfile p) => p with
+    {
+        Temperature = Apu.Temperature > 0 ? p.Temperature : null,
+        Stapm = Apu.Stapm > 0 ? p.Stapm : null,
+        Spl = Apu.Spl > 0 ? p.Spl : null,
+        Fpl = Apu.Fpl > 0 ? p.Fpl : null,
+        Gpu = ClockAvailable && (p.Gpu == 0 || p.Gpu >= 400 && p.Gpu <= GpuMaximum) ? p.Gpu : null,
+        GpuTemperature = GpuThermal is { } t && (p.GpuTemperature == 0 ||
+            p.GpuTemperature >= t.Minimum && p.GpuTemperature <= t.Maximum) ? p.GpuTemperature : null,
+        Fan = p.Fan is int mode && FanAvailable(mode) ? mode : null,
+        Battery = Battery.HasValue ? p.Battery : null,
+        Color = Keyboard.HasValue ? p.Color : null,
+        Brightness = Keyboard.HasValue ? p.Brightness : null
+    };
+}
 
 internal sealed record MonitorResult(LiveSettings State, List<string> Errors);
 
 internal static class SettingsMonitor
 {
-    public static MonitorResult Run(SettingsProfile? target = null, bool force = false, bool retryUnreadable = false,
+    public static MonitorResult Run(SettingsProfile? target = null, bool force = false,
         (ApuLimit Limit, float Value)? restoreApu = null, KeyboardPreset? restoreKeyboard = null, bool onlyActive = false)
     {
         using var acer = new AcerWmi();
@@ -107,7 +131,8 @@ internal static class SettingsMonitor
             !onlyActive || target?.Fan != null ? ReadValue(acer.ReadFanProfile) : null,
             !onlyActive || target?.Battery != null ? ReadValue(acer.ReadBatteryLimit) : null,
             !onlyActive || target?.Color != null ? ReadValue(acer.ReadKeyboard) : null,
-            nvidia != null && (!onlyActive || target?.GpuTemperature != null) ? ReadValue(nvidia.ReadThermalTarget) : null);
+            nvidia != null && (!onlyActive || target?.GpuTemperature != null) ? ReadValue(nvidia.ReadThermalTarget) : null,
+            !onlyActive || target?.Fan != null ? ReadValue(acer.ReadProfiles) ?? FanProfiles.None : FanProfiles.None);
 
         var current = Read();
         List<string> errors = [];
@@ -118,29 +143,35 @@ internal static class SettingsMonitor
             catch (Exception ex) { errors.Add($"{name} · {ex.Message}"); }
         }
 
+        string unavailable = T("Функция недоступна на этом устройстве.", "This feature is unavailable on this device.");
+        if (target != null)
+        {
+            var supported = current.Supported(target);
+            if (force && supported != target) return new(current, [unavailable]);
+            target = supported;
+        }
         if (restoreApu is { } originalApu)
         {
-            if (apu == null) errors.Add($"APU · {apuError}");
+            if (apu == null || current.Apu.Get(originalApu.Limit) is not > 0) errors.Add(apuError ?? unavailable);
             else Set("APU", () => apu.Restore(originalApu.Limit, originalApu.Value));
         }
-        if (restoreKeyboard != null)
+        if (restoreKeyboard != null && !current.Keyboard.HasValue) errors.Add(unavailable);
+        else if (restoreKeyboard != null)
             Set(T("Подсветка", "Keyboard lighting"), () => acer.RestoreKeyboard(restoreKeyboard));
         if (target == null) return new MonitorResult(wrote ? Read() : current, errors);
 
         // Acer fan profiles can reset the APU limits. Recheck them after changing the profile.
-        if (target.Fan is int fan && (force || (fan != 5 || AcerWmi.OnAcPower()) &&
-            (current.Fan != null ? current.Fan != fan : retryUnreadable)))
+        if (target.Fan is int fan && (force || current.Fan != fan))
         {
             Set(T("Вентиляторы", "Fans"), () => acer.SetFanProfile(fan == 5));
             if (wrote && apu != null)
                 current = current with { Apu = ReadValue(apu.ReadLimits).GetValueOrDefault() };
         }
-        if (target.Battery is bool battery && (force || (current.Battery.HasValue ? current.Battery != battery : retryUnreadable)))
+        if (target.Battery is bool battery && (force || current.Battery != battery))
             Set(T("Батарея", "Battery"), () => acer.SetBatteryLimit(battery));
         if (target.Color is int color && target.Brightness is int brightness &&
-            (force || (current.Keyboard is { } observed
-                ? !observed.IsStatic || observed.Color != color || observed.Brightness != brightness
-                : retryUnreadable)))
+            current.Keyboard is { } observed &&
+            (force || !observed.IsStatic || observed.Color != color || observed.Brightness != brightness))
             Set(T("Подсветка", "Keyboard lighting"),
                 () => acer.SetKeyboard((byte)color, (byte)(color >> 8), (byte)(color >> 16), brightness));
 
@@ -153,16 +184,16 @@ internal static class SettingsMonitor
         ];
         foreach (var limit in limits)
         {
-            if (limit.Target is not int value || !NeedsWrite(value, limit.Actual, 0.1f, force, retryUnreadable)) continue;
+            if (limit.Target is not int value || !NeedsWrite(value, limit.Actual, 0.1f, force)) continue;
             if (apu == null) errors.Add($"{limit.Name} · {apuError}");
             else Set(limit.Name, () => apu.Set(limit.Limit, value));
         }
-        if (target.Gpu is int gpu && NeedsWrite(gpu, current.Gpu, 0, force, retryUnreadable))
+        if (target.Gpu is int gpu && NeedsWrite(gpu, current.Gpu, 0, force))
         {
             if (nvidia == null) errors.Add($"NVIDIA GPU · {nvidiaError}");
             else Set("NVIDIA GPU", () => nvidia.Set(gpu));
         }
-        if (target.GpuTemperature is int temperature && NeedsWrite(temperature, current.GpuThermal?.Target, 0, force, retryUnreadable))
+        if (target.GpuTemperature is int temperature && NeedsWrite(temperature, current.GpuThermal?.Target, 0, force))
         {
             string name = T("Температура GPU", "GPU temperature");
             if (nvidia == null) errors.Add($"{name} · {nvidiaError}");
@@ -171,8 +202,8 @@ internal static class SettingsMonitor
         return new MonitorResult(wrote ? Read() : current, errors);
     }
 
-    internal static bool NeedsWrite(int target, float? current, float tolerance, bool force, bool retryUnreadable) =>
-        force || (current is float observed ? Math.Abs(observed - target) > tolerance : retryUnreadable);
+    internal static bool NeedsWrite(int target, float? current, float tolerance, bool force) =>
+        current is float observed && (force || Math.Abs(observed - target) > tolerance);
 
     private static TDevice? Open<TDevice>(Func<TDevice> open, out string? error) where TDevice : class
     {

@@ -59,7 +59,7 @@
                 </Border>
                 <StackPanel>
                     <TextBlock Text="Nitro Mini" FontSize="20" FontWeight="SemiBold" />
-                    <TextBlock x:Name="Model" Foreground="{StaticResource Soft}" Text="Acer Nitro AN16-41" />
+                    <TextBlock x:Name="Model" Foreground="{StaticResource Soft}" MaxWidth="310" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                 </StackPanel>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
@@ -164,7 +164,7 @@
                 <Border Style="{StaticResource Card}">
                     <StackPanel>
                         <CheckBox x:Name="ChangeKeyboard" Foreground="#A8DDFB" Content="Подсветка клавиатуры" FontWeight="SemiBold" Checked="Keyboard_Toggled" Unchecked="Keyboard_Toggled" FontSize="15" Margin="0,0,0,6" />
-                        <DockPanel>
+                        <DockPanel x:Name="KeyboardControls">
                             <Button DockPanel.Dock="Left" Click="PickColor_Click" Margin="0,0,12,0" Padding="12,5">
                                 <StackPanel Orientation="Horizontal">
                                     <Border x:Name="Swatch" Width="13" Height="13" CornerRadius="3" Background="#66C0F4" Margin="0,0,6,0" />

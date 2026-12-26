@@ -13,16 +13,32 @@ namespace NitroMini;
 
 internal static class Hardware
 {
-    public static string Model => Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS",
-        "SystemProductName", "") as string ?? "";
+    private const string Bios = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
+    public static string Model { get; } = (Registry.GetValue(Bios, "SystemProductName", "") as string ?? "").Trim();
+    public static bool IsNitro { get; } = MatchesLaptop(
+        Registry.GetValue(Bios, "SystemManufacturer", "") as string, Model);
 
-    public static bool IsNitro => Model.Equals("Nitro AN16-41", StringComparison.OrdinalIgnoreCase);
+    // Check Acer notebook product codes, including Nitro V and Nitro Lite.
+    internal static bool MatchesLaptop(string? manufacturer, string product) =>
+        string.Equals(manufacturer?.Trim(), "Acer", StringComparison.OrdinalIgnoreCase) &&
+        System.Text.RegularExpressions.Regex.IsMatch(product.Trim(),
+            @"^(?:Acer\s+)?(?:Nitro(?:\s+(?:V|Lite))?(?:\s+\d{1,2})?\s+)?(?:ANV?[0-9]{2,3}|NL[0-9]{2,3})[A-Z]*-[A-Z0-9]+(?:[-_ ].*)?$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
-    public static bool IsPhoenix => IsNitro && (Registry.GetValue(
-        @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
-        "ProcessorNameString", "") as string ?? "").Contains("7840HS", StringComparison.OrdinalIgnoreCase);
+    internal static bool PhoenixSignature(string vendor, int signature)
+    {
+        int family = ((signature >> 8) & 15) + ((signature >> 20) & 255);
+        int model = ((signature >> 12) & 0xF0) | ((signature >> 4) & 15);
+        return vendor == "AuthenticAMD" && family == 0x19 && model is 0x74 or 0x75;
+    }
 
+    public static bool IsPhoenix => IsNitro && System.Runtime.Intrinsics.X86.X86Base.IsSupported &&
+        PhoenixSignature(Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "VendorIdentifier", "") as string ?? "", System.Runtime.Intrinsics.X86.X86Base.CpuId(1, 0).Eax);
 }
+
+[Flags]
+internal enum FanProfiles { None = 0, Balanced = 2, Turbo = 32 }
 
 internal sealed class AcerWmi : IDisposable
 {
@@ -32,7 +48,7 @@ internal sealed class AcerWmi : IDisposable
     private static ManagementObject Open(string className)
     {
         if (!Hardware.IsNitro)
-            throw new InvalidOperationException(T("поддерживается Acer Nitro AN16-41", "Acer Nitro AN16-41 is required"));
+            throw new InvalidOperationException(T("требуется ноутбук Acer Nitro", "an Acer Nitro laptop is required"));
 
         using var search = new ManagementObjectSearcher(@"root\WMI", $"SELECT * FROM {className}");
         using var instances = search.Get();
@@ -68,6 +84,23 @@ internal sealed class AcerWmi : IDisposable
             throw new InvalidOperationException(T($"{method} вернул код 0x{status:X}", $"{method} returned code 0x{status:X}"));
     }
 
+    private static void RequireMethod(ManagementObject instance, string method)
+    {
+        using var parameters = instance.GetMethodParameters(method);
+        if (parameters == null) throw new NotSupportedException(method);
+    }
+
+    public FanProfiles ReadProfiles()
+    {
+        RequireMethod(gaming ??= Open("AcerGamingFunction"), "SetGamingMiscSetting");
+        ulong supported = GamingReply("GetGamingMiscSetting", 0x0Au);
+        CheckStatus(supported & 0xFF, "Acer");
+        return DecodeProfiles(supported >> 8, OnAcPower());
+    }
+
+    internal static FanProfiles DecodeProfiles(ulong mask, bool onAc) =>
+        (FanProfiles)(mask & (onAc ? 0x22UL : 0x02UL));
+
     public int ReadFanProfile()
     {
         ulong answer = GamingReply("GetGamingMiscSetting", 0x0Bu);
@@ -80,10 +113,8 @@ internal sealed class AcerWmi : IDisposable
         if (turbo && !OnAcPower())
             throw new InvalidOperationException(T("для «Турбо» подключи питание", "connect AC power to use Turbo"));
 
-        ulong supported = GamingReply("GetGamingMiscSetting", 0x0Au);
-        CheckStatus(supported & 0xFF, "Acer");
-        ulong requiredBit = turbo ? 0x20u : 0x02u;
-        if (((supported >> 8) & requiredBit) == 0)
+        var required = turbo ? FanProfiles.Turbo : FanProfiles.Balanced;
+        if (!ReadProfiles().HasFlag(required))
             throw new InvalidOperationException(T("профиль недоступен при текущем питании", "this profile is unavailable on the current power source"));
 
         ulong target = turbo ? 5u : 1u;
@@ -95,7 +126,8 @@ internal sealed class AcerWmi : IDisposable
 
     public bool ReadBatteryLimit()
     {
-        using var output = Invoke(battery ??= Open("BatteryControl"), "GetBatteryHealthControlStatus",
+        RequireMethod(battery ??= Open("BatteryControl"), "SetBatteryHealthControl");
+        using var output = Invoke(battery, "GetBatteryHealthControlStatus",
             ("uBatteryNo", (byte)1), ("uFunctionQuery", (byte)1), ("uReserved", new byte[2]));
         if (output["uReturn"] is not byte[] { Length: > 0 } status || status.Any(value => value != 0) ||
             (Convert.ToByte(output["uFunctionList"]) & 1) == 0 ||
@@ -173,21 +205,22 @@ internal sealed class AcerWmi : IDisposable
 
     public KeyboardPreset ReadKeyboardPreset()
     {
+        gaming ??= Open("AcerGamingFunction");
+        RequireMethod(gaming, "SetGamingLED");
+        RequireMethod(gaming, "SetGamingKBBacklight");
+        RequireMethod(gaming, "SetGamingRgbKb");
         using var settings = Gaming("GetGamingKBBacklight", 1u);
-        CheckStatus(Convert.ToByte(settings["gmReturn"]), T("чтение яркости", "read brightness"));
+        CheckStatus(Convert.ToByte(settings["gmReturn"] ?? throw new InvalidDataException("Missing keyboard status")), T("чтение яркости", "read brightness"));
         if (settings["gmOutput"] is not byte[] { Length: 15 } observed || observed[0] > 7 || observed[2] > 100)
             throw new InvalidDataException(T("неполное состояние подсветки", "invalid keyboard lighting state"));
-        int[] colors = [];
-        if (observed[0] == 0)
+        // Even effects mode must support individual zone reads before enabling RGB writes.
+        int[] colors = KeyboardZones.Select(zone =>
         {
-            colors = KeyboardZones.Select(zone =>
-            {
-                ulong reply = GamingReply("GetGamingRgbKb", zone);
-                CheckStatus(reply & 0xFF, T("чтение цвета", "read color"));
-                return (int)((reply >> 8) & 0xFFFFFF);
-            }).ToArray();
-        }
-        return new KeyboardPreset(observed, colors);
+            ulong reply = GamingReply("GetGamingRgbKb", zone);
+            CheckStatus(reply & 0xFF, T("чтение цвета", "read color"));
+            return (int)((reply >> 8) & 0xFFFFFF);
+        }).ToArray();
+        return new KeyboardPreset(observed, observed[0] == 0 ? colors : []);
     }
 
     internal static bool OnAcPower() => GetSystemPowerStatus(out var state) && state.AcLineStatus == 1;
@@ -239,8 +272,7 @@ internal sealed class Apu : IDisposable
     public Apu()
     {
         if (!Hardware.IsPhoenix)
-            throw new InvalidOperationException(T("поддерживается Ryzen 7 7840HS на Acer Nitro AN16-41",
-                "Ryzen 7 7840HS on Acer Nitro AN16-41 is required"));
+            throw new InvalidOperationException(T("несовместимый контроллер APU", "unsupported APU controller"));
         if (!File.Exists(LibraryPath))
             throw new InvalidOperationException(T("не найдена библиотека установленного PawnIO", "the PawnIO library was not found"));
 
@@ -431,39 +463,47 @@ internal readonly record struct GpuThermalState(int Target, int Minimum, int Max
 internal sealed class Nvidia : IDisposable
 {
     private readonly IntPtr device;
-    private readonly Lazy<PhysicalGPU?> physicalGpu = new(() =>
-        PhysicalGPU.GetPhysicalGPUs().SingleOrDefault(candidate =>
-            candidate.FullName.Contains("RTX 4070 Laptop", StringComparison.OrdinalIgnoreCase)));
+    private readonly PhysicalGPU physicalGpu;
 
     public Nvidia()
     {
+        if (!Hardware.IsNitro) throw new NotSupportedException();
         Validate(Native.Init());
         try
         {
             Validate(Native.Count(out uint count));
-            for (uint index = 0; index < count; index++)
-            {
-                Validate(Native.Handle(index, out var candidate));
-                byte[] name = new byte[128];
-                Validate(Native.Name(candidate, name, (uint)name.Length));
-                string text = System.Text.Encoding.ASCII.GetString(name).TrimEnd('\0');
-                if (!text.Contains("RTX 4070 Laptop", StringComparison.OrdinalIgnoreCase)) continue;
-                device = candidate;
-                Validate(Native.MaxClock(device, 0, out uint maximum));
+            var candidates = PhysicalGPU.GetPhysicalGPUs();
+            // Never assume that the two driver APIs enumerate adapters in the same order.
+            if (count != 1 || candidates.Length != 1) throw new NotSupportedException("Ambiguous GPU selection");
+            physicalGpu = candidates[0];
+            Validate(Native.Handle(0, out device));
+            byte[] name = new byte[128];
+            Validate(Native.Name(device, name, (uint)name.Length));
+            string nvmlName = System.Text.Encoding.ASCII.GetString(name).TrimEnd('\0');
+            if (!SameMobileGpu(nvmlName, physicalGpu.FullName,
+                physicalGpu.SystemType == NvAPIWrapper.Native.GPU.SystemType.Laptop))
+                throw new NotSupportedException("No matching mobile NVIDIA GPU");
+
+            // Thermal policies may be available even when clock queries are unsupported.
+            if (Native.MaxClock(device, 0, out uint maximum) == 0 && maximum is >= 400 and <= 4000)
                 Maximum = (int)maximum;
-                return;
-            }
-            throw new InvalidOperationException(T("RTX 4070 Laptop не найдена в NVML", "NVML did not find the RTX 4070 Laptop GPU"));
         }
         catch { Native.Shutdown(); throw; }
     }
 
-    public int Maximum { get; }
+    internal static bool SameMobileGpu(string first, string second, bool laptop)
+    {
+        static string Normalize(string name) => name.Replace("NVIDIA ", "", StringComparison.OrdinalIgnoreCase).Trim();
+        return laptop && !string.IsNullOrWhiteSpace(first) &&
+            Normalize(first).Equals(Normalize(second), StringComparison.OrdinalIgnoreCase);
+    }
+
+    public int? Maximum { get; }
 
     public int? ReadLimit()
     {
-        var gpu = physicalGpu.Value;
-        if (gpu == null) return null;
+        if (!Maximum.HasValue) return null;
+        var gpu = physicalGpu;
         var locks = GPUApi.GetClockBoostLock(gpu.Handle).ClockBoostLocks;
         if (locks.Length == 0) return 0;
         int value = (int)locks[0].VoltageInMicroV / 1000;
@@ -472,7 +512,7 @@ internal sealed class Nvidia : IDisposable
 
     public void Set(int frequency)
     {
-        if (frequency != 0 && (frequency < 400 || frequency > Maximum))
+        if (!Maximum.HasValue || frequency != 0 && (frequency < 400 || frequency > Maximum))
             throw new InvalidOperationException(T($"допустимо 400–{Maximum} МГц или 0 для сброса",
                 $"enter 400–{Maximum} MHz or 0 to reset"));
         Validate(frequency == 0 ? Native.Reset(device) : Native.Set(device, 0, (uint)frequency));
@@ -502,7 +542,7 @@ internal sealed class Nvidia : IDisposable
     {
         string unsupported = T("драйвер не предоставил температурную цель GPU",
             "the driver did not report a GPU temperature target");
-        var gpu = physicalGpu.Value ?? throw new InvalidOperationException(unsupported);
+        var gpu = physicalGpu;
         var current = GPUApi.GetThermalPoliciesStatus(gpu.Handle).ThermalPoliciesStatusEntries;
         var available = GPUApi.GetThermalPoliciesInfo(gpu.Handle).ThermalPoliciesInfoEntries;
         // This GPU exposes one policy. Avoid selecting an arbitrary controller if the driver exposes more.

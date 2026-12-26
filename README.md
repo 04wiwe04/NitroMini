@@ -1,6 +1,6 @@
 # NitroMini
 
-A small Windows utility for the Acer Nitro AN16-41. Adjust CPU and GPU limits, fan profiles, battery charging and keyboard lighting from one window.
+A lightweight Windows utility for Acer Nitro laptops. Adjust CPU and GPU limits, fan profiles, battery charging and keyboard lighting from one window.
 
 [**Download NitroMini.exe**](https://github.com/04wiwe04/NitroMini/releases/latest/download/NitroMini.exe) · [Release notes](https://github.com/04wiwe04/NitroMini/releases/latest) · [Build from source](#build-from-source)
 
@@ -10,11 +10,14 @@ A small Windows utility for the Acer Nitro AN16-41. Adjust CPU and GPU limits, f
 
 ## Compatibility
 
-This build targets the **Acer Nitro AN16-41** with an AMD Ryzen 7 7840HS and an NVIDIA GeForce RTX 4070 Laptop GPU. It checks the laptop model at startup. Other Nitro configurations may expose different controls.
+NitroMini is designed for Acer Nitro laptops. Available features vary by laptop model, hardware configuration, firmware and installed drivers. NitroMini checks each feature separately. Controls are disabled when their status cannot be read or the required interface is unavailable.
 
-- AMD limits require [PawnIO](https://pawnio.eu) to be installed separately.
-- NVIDIA controls depend on the NVIDIA driver and the features it exposes.
-- Acer fan profiles, charging and keyboard lighting depend on the laptop firmware. Turbo requires AC power.
+- **AMD APU limits** require a compatible Phoenix controller, a supported power management table and a separate [PawnIO](https://pawnio.eu) installation. Other processors can still use the remaining controls.
+- **NVIDIA controls** require a single mobile NVIDIA GPU identified by both driver interfaces. Clock limits and temperature targets are checked independently.
+- **Fan profiles and battery charging** depend on the features reported by Acer firmware. Turbo also requires AC power.
+- **Keyboard lighting** requires compatible four-zone RGB controls.
+
+A readable setting does not guarantee that the firmware will accept every change. NitroMini has not been tested on every Nitro model.
 
 ## Using NitroMini
 
