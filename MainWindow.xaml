@@ -1,0 +1,184 @@
+<Window x:Class="NitroMini.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Nitro Mini" Icon="NitroMini.ico" Width="608" Height="708" MinWidth="550" MinHeight="480" WindowStartupLocation="CenterScreen" Background="#131C27" Foreground="#E8EEF4" ThemeMode="Dark" FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource Panel}" />
+                <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="15,10" />
+                <Setter Property="Margin" Value="0,0,0,8" />
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="#A8DDFB" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+            <Style x:Key="Limit" BasedOn="{StaticResource {x:Type TextBox}}" TargetType="TextBox">
+                <Setter Property="Padding" Value="4,1" />
+                <Setter Property="Width" Value="64" />
+                <Setter Property="Height" Value="29" />
+                <Setter Property="Margin" Value="0,2" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="MaxLength" Value="4" />
+            </Style>
+            <Style x:Key="Current" TargetType="TextBlock">
+                <Setter Property="Width" Value="96" />
+                <Setter Property="TextAlignment" Value="Right" />
+                <Setter Property="Foreground" Value="{StaticResource Soft}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,0,9,0" />
+            </Style>
+            <Style x:Key="Unit" TargetType="TextBlock">
+                <Setter Property="Width" Value="30" />
+                <Setter Property="Margin" Value="8,0,0,0" />
+                <Setter Property="Foreground" Value="{StaticResource Soft}" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="16,0,16,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid Height="68" Margin="0,0,0,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="36" Height="36" Margin="0,0,12,0" Background="#304C67" CornerRadius="7">
+                    <Path Data="M0,18 V0 H4 L14,11 V0 H18 V18 H14 L4,7 V18 Z" Fill="#A8DDFB" Width="18" Height="18" />
+                </Border>
+                <StackPanel>
+                    <TextBlock Text="Nitro Mini" FontSize="20" FontWeight="SemiBold" />
+                    <TextBlock x:Name="Model" Foreground="{StaticResource Soft}" Text="Acer Nitro AN16-41" />
+                </StackPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="EnglishFlag" Click="SelectLanguage" ToolTip="English (US)" AutomationProperties.Name="English (US)" Style="{StaticResource LanguageButton}">
+                    <Image Width="30" Height="20" Source="{StaticResource UnitedStates}" />
+                </Button>
+                <Button x:Name="RussianFlag" Click="SelectLanguage" ToolTip="Русский" AutomationProperties.Name="Русский" Style="{StaticResource LanguageButton}" Margin="6,0,0,0">
+                    <Image Width="30" Height="20" Source="{StaticResource Russia}" />
+                </Button>
+            </StackPanel>
+        </Grid>
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel x:Name="Settings">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, RelativeSource={RelativeSource AncestorType=ScrollViewer}}" Value="Visible">
+                                <Setter Property="Margin" Value="0,0,14,0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,38,4">
+                                <TextBlock x:Name="ApuCurrent" TextAlignment="Right" Foreground="{StaticResource Soft}" Margin="0,0,9,0" />
+                                <TextBlock x:Name="ApuTarget" Width="64" TextAlignment="Center" Foreground="{StaticResource Soft}" />
+                            </StackPanel>
+                            <TextBlock Text="AMD APU" Style="{StaticResource Heading}" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="°C" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Temperature" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="Предел температуры в градусах" />
+                            <TextBlock x:Name="TemperatureNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeTemperature" Content="Предел температуры" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="PowerUnit1" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Stapm" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="STAPM в ваттах" />
+                            <TextBlock x:Name="StapmNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeStapm" Content="STAPM" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="PowerUnit2" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Spl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="SPL в ваттах" />
+                            <TextBlock x:Name="SplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeSpl" Content="SPL · длительный лимит" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="PowerUnit3" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Fpl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="FPL в ваттах" />
+                            <TextBlock x:Name="FplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeFpl" Content="FPL · краткосрочный лимит" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="0,0,38,4">
+                                <TextBlock x:Name="GpuCurrent" TextAlignment="Right" Foreground="{StaticResource Soft}" Margin="0,0,9,0" />
+                                <TextBlock x:Name="GpuTarget" Width="64" TextAlignment="Center" Foreground="{StaticResource Soft}" />
+                            </StackPanel>
+                            <TextBlock Text="NVIDIA GPU" Style="{StaticResource Heading}" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="GpuUnit" DockPanel.Dock="Right" Text="МГц" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Gpu" DockPanel.Dock="Right" Style="{StaticResource Limit}" ToolTip="Введи 0 для сброса лимита" AutomationProperties.Name="Лимит NVIDIA в мегагерцах" />
+                            <TextBlock x:Name="GpuNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeGpu" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Text="°C" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="GpuTemperature" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
+                            <TextBlock x:Name="GpuTemperatureNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeGpuTemperature" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <DockPanel>
+                        <CheckBox x:Name="Battery" DockPanel.Dock="Right" VerticalAlignment="Center" Checked="Battery_Toggled" Unchecked="Battery_Toggled" />
+                        <StackPanel>
+                            <TextBlock x:Name="BatteryTitle" Text="Батарея" Style="{StaticResource Heading}" />
+                            <TextBlock x:Name="BatteryState" TextWrapping="Wrap" Foreground="{StaticResource Soft}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <DockPanel>
+                        <ComboBox x:Name="Fan" DockPanel.Dock="Right" Width="186" VerticalAlignment="Center" SelectionChanged="Fan_SelectionChanged" ToolTip="Штатный профиль Acer. «Турбо» доступен при питании от сети." AutomationProperties.Name="Профиль вентиляторов">
+                            <ComboBoxItem x:Name="Balanced" />
+                            <ComboBoxItem x:Name="Turbo" />
+                        </ComboBox>
+                        <StackPanel>
+                            <TextBlock x:Name="FanTitle" Text="Вентиляторы" Style="{StaticResource Heading}" />
+                            <TextBlock x:Name="FanState" TextWrapping="Wrap" Foreground="{StaticResource Soft}" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <CheckBox x:Name="ChangeKeyboard" Foreground="#A8DDFB" Content="Подсветка клавиатуры" FontWeight="SemiBold" Checked="Keyboard_Toggled" Unchecked="Keyboard_Toggled" FontSize="15" Margin="0,0,0,6" />
+                        <DockPanel>
+                            <Button DockPanel.Dock="Left" Click="PickColor_Click" Margin="0,0,12,0" Padding="12,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border x:Name="Swatch" Width="13" Height="13" CornerRadius="3" Background="#66C0F4" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="ColorLabel" Text="Цвет" />
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="BrightnessLabel" DockPanel.Dock="Left" Text="Яркость" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <TextBlock DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center" Text="{Binding Value, ElementName=Brightness, StringFormat={}{0:0}%}" />
+                            <Slider x:Name="Brightness" Minimum="0" Maximum="100" Value="100" TickFrequency="1" IsSnapToTickEnabled="True" VerticalAlignment="Center" AutomationProperties.Name="Яркость" />
+                        </DockPanel>
+                        <TextBlock x:Name="KeyboardNow" TextWrapping="Wrap" Foreground="{StaticResource Soft}" Margin="0,6,0,0" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>
