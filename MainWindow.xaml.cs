@@ -169,6 +169,8 @@ public partial class MainWindow : Window
         if (trayStartup != null) trayStartup.Text = T("Запускать вместе с Windows", "Start with Windows");
     }
 
+    private int? DisplayedGpuLimit => live.Gpu == 0 ? live.GpuMaximum : live.Gpu;
+
     private void UpdateReadings()
     {
         if (!hardwareRead) return;
@@ -210,7 +212,11 @@ public partial class MainWindow : Window
         StapmNow.Text = Current(live.Apu.Stapm, T("Вт", "W"));
         SplNow.Text = Current(live.Apu.Spl, T("Вт", "W"));
         FplNow.Text = Current(live.Apu.Fpl, T("Вт", "W"));
-        GpuNow.Text = live.Gpu == 0 ? T("Без лимита", "Limit off") : Current(live.Gpu, T("МГц", "MHz"));
+        GpuNow.Text = Current(DisplayedGpuLimit, T("МГц", "MHz"));
+        GpuNow.ToolTip = live.Gpu == 0 && live.GpuMaximum.HasValue
+            ? T("Максимальная частота по данным драйвера. Ручной лимит снят.",
+                "Maximum clock reported by the driver. No manual limit is applied.")
+            : null;
         GpuTemperatureNow.Text = Current(live.GpuThermal?.Target, "°C");
         GpuTemperature.ToolTip = live.GpuThermal is { } thermal
             ? T($"{thermal.Minimum}–{thermal.Maximum} °C. Штатная цель: {thermal.Default} °C.",
@@ -310,7 +316,7 @@ public partial class MainWindow : Window
             Seed(Stapm, ChangeStapm, profile?.Stapm, live.Apu.Stapm);
             Seed(Spl, ChangeSpl, profile?.Spl, live.Apu.Spl);
             Seed(Fpl, ChangeFpl, profile?.Fpl, live.Apu.Fpl);
-            Seed(Gpu, ChangeGpu, profile?.Gpu, live.Gpu is > 0 ? live.Gpu : null);
+            Seed(Gpu, ChangeGpu, profile?.Gpu, DisplayedGpuLimit);
             Seed(GpuTemperature, ChangeGpuTemperature, profile?.GpuTemperature, live.GpuThermal?.Target);
             Battery.IsChecked = live.Battery;
             Fan.SelectedIndex = FanIndex(profile?.Fan ?? live.Fan);
