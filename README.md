@@ -40,4 +40,4 @@ dotnet publish -c Release -o release
 
 The output is `release\NitroMini.exe`. The self-contained build includes the .NET runtime.
 
-Nitro Mini is an independent project. It is not affiliated with Acer, AMD or NVIDIA.
+Nitro Mini is an independent project and is not affiliated with Acer, AMD or NVIDIA.
