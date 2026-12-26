@@ -26,13 +26,6 @@
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>
-  <PropertyGroup Condition="'$(LayoutTest)' == 'true'">
-    <StartupObject>NitroMini.MainWindow</StartupObject>
-    <OutputType>Exe</OutputType>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(LayoutTest)' != 'true'">
-    <Compile Remove="LayoutTest.cs" />
-  </ItemGroup>
   <Import Project="AppResources.targets" />
 </Project>
 

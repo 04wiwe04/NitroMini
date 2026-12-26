@@ -22,9 +22,9 @@ A readable setting does not guarantee that the firmware will accept every change
 ## Using NitroMini
 
 1. Save the executable in a folder you intend to keep and launch it. Windows will ask for administrator permission.
-2. Select the US flag for English or the Russian flag for Russian. You can also launch with `--en`.
+2. Select the US flag for English or the Russian flag for Russian.
 3. Compare **Current** with **Target** before enabling a limit. With the box checked, press Enter or leave the field to apply an edit. A GPU frequency value of `0` resets the limit.
-4. Close the window to keep NitroMini running in the system tray. Use **Exit** in the tray menu to quit. The same menu lets you enable startup with Windows.
+4. Close the window to keep NitroMini running in the system tray. Use **Exit** in the tray menu to quit. Enable **Start with Windows** in the tray menu to start minimized to the tray when you sign in.
 
 NitroMini saves your profile and periodically checks enabled overrides. It can reapply them after a change. Adjust one setting at a time and monitor temperatures and system stability.
 
@@ -37,15 +37,6 @@ dotnet publish -c Release -o release
 ```
 
 The output is `release\NitroMini.exe`. The self-contained build includes the .NET runtime.
-
-### Test the interface
-
-The layout test uses sample readings and skips hardware initialization. Run it in a clean working directory. It writes four PNG previews to the current folder.
-
-```powershell
-dotnet build -c Debug -p:LayoutTest=true
-dotnet .\bin\Debug\net10.0-windows\win-x64\NitroMini.dll
-```
 
 ## Third-party components
 

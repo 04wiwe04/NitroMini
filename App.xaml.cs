@@ -16,14 +16,13 @@ public partial class App : Application
         string id = identity.User!.Value;
         instance = new Mutex(true, $@"Local\NitroMini.Instance.{id}", out bool first);
         showWindow = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\NitroMini.Show.{id}");
-        bool background = e.Args.Contains("--tray");
+        bool background = e.Args is ["--tray"];
         if (!first)
         {
             if (!background) showWindow.Set();
             Shutdown();
             return;
         }
-        UiLanguage.English = e.Args.Contains("--en");
         var window = new MainWindow();
         MainWindow = window;
         if (!background) window.Show();
