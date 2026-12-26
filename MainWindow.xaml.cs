@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,7 +7,6 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Threading;
 using static NitroMini.UiLanguage;
-using Forms = System.Windows.Forms;
 
 namespace NitroMini;
 
@@ -30,11 +28,6 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer keyboardTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly Dictionary<TextBox, CheckBox> limitFields;
-    private Forms.NotifyIcon? tray;
-    private Forms.ToolStripMenuItem? trayOpen;
-    private Forms.ToolStripMenuItem? trayExit;
-    private Forms.ToolStripMenuItem? trayStartup;
-    private System.Drawing.Icon? trayIcon;
 
     public MainWindow()
     {
@@ -78,15 +71,18 @@ public partial class MainWindow : Window
         };
         Settings.IsEnabled = false;
         Model.Text = Hardware.Model;
-        UpdateLanguage();
-        timer.Tick += (_, _) =>
-        {
-            if (!refreshing && queuedChanges == 0 && (IsVisible || saved.Profile?.ActiveOverrides() is { IsEmpty: false }))
-                pendingPoll = Refresh(maintain: true);
-        };
+        ApplyLanguage();
+        timer.Tick += (_, _) => PollSettings();
     }
 
-    internal async void Initialize()
+    private void PollSettings()
+    {
+        if (closing || refreshing || queuedChanges != 0 || !Settings.IsEnabled) return;
+        if (IsVisible || saved.Profile?.ActiveOverrides() is { IsEmpty: false })
+            pendingPoll = Refresh(maintain: true);
+    }
+
+    internal async Task InitializeAsync()
     {
         if (!Hardware.IsNitro)
         {
@@ -114,12 +110,12 @@ public partial class MainWindow : Window
         bool english = sender == EnglishFlag;
         if (English == english) return;
         English = english;
-        UpdateLanguage();
+        ApplyLanguage();
     }
 
-    private void UpdateLanguage()
+    private void ApplyLanguage()
     {
-        Language = XmlLanguage.GetLanguage(English ? "en-US" : "ru-RU");
+        Language = XmlLanguage.GetLanguage(Culture.IetfLanguageTag);
         EnglishFlag.Tag = English ? "Selected" : null;
         RussianFlag.Tag = English ? null : "Selected";
         ApuCurrent.Text = GpuCurrent.Text = T("Сейчас", "Current");
@@ -162,13 +158,6 @@ public partial class MainWindow : Window
         UpdateReadings();
     }
 
-    private void UpdateTrayLabels()
-    {
-        if (trayOpen != null) trayOpen.Text = T("Открыть", "Open");
-        if (trayExit != null) trayExit.Text = T("Выход", "Exit");
-        if (trayStartup != null) trayStartup.Text = T("Запускать вместе с Windows", "Start with Windows");
-    }
-
     private int? DisplayedGpuLimit => live.Gpu == 0 ? live.GpuMaximum : live.Gpu;
 
     private void UpdateReadings()
@@ -190,9 +179,10 @@ public partial class MainWindow : Window
         EnableLimit(Gpu, live.ClockAvailable);
         EnableLimit(GpuTemperature, live.GpuThermal.HasValue);
         Battery.IsEnabled = !batteryChanging && live.Battery.HasValue;
-        Balanced.IsEnabled = live.FanAvailable(1);
-        Turbo.IsEnabled = live.FanAvailable(5);
-        Fan.IsEnabled = live.FanAvailable(1) || live.FanAvailable(5);
+        bool balanced = live.FanAvailable(1), turbo = live.FanAvailable(5);
+        Balanced.IsEnabled = balanced;
+        Turbo.IsEnabled = turbo;
+        Fan.IsEnabled = balanced || turbo;
         ChangeKeyboard.IsEnabled = KeyboardControls.IsEnabled = live.Keyboard.HasValue;
         FanState.Text = live.Fan switch
         {
@@ -236,11 +226,11 @@ public partial class MainWindow : Window
     private static string Current(float? value, string unit)
     {
         if (!value.HasValue) return T("Нет данных", "Unavailable");
-        string number = value.Value.ToString("0.#", CultureInfo.GetCultureInfo(English ? "en-US" : "ru-RU"));
+        string number = value.Value.ToString("0.#", Culture);
         return $"{number} {unit}";
     }
 
-    private static string CurrentLabel(string value) => T($"Сейчас: {value}", $"Now: {value}");
+    private static string CurrentLabel(string value) => T($"Сейчас: {value}", $"Current: {value}");
 
     private static string Hex(int rgb) => $"#{(byte)rgb:X2}{(byte)(rgb >> 8):X2}{(byte)(rgb >> 16):X2}";
 
@@ -250,7 +240,7 @@ public partial class MainWindow : Window
         try
         {
             long? bootId = await Task.Run(AppSettings.ReadBootId);
-            if (!bootId.HasValue || bootId == saved.BootId) return;
+            if (closing || !bootId.HasValue || bootId == saved.BootId) return;
             var original = saved.Original ?? RestorePoints.Empty;
             if (saved.BootId.HasValue && saved.Profile is { } profile)
             {
@@ -281,14 +271,14 @@ public partial class MainWindow : Window
             var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, restoreApu, restoreKeyboard, onlyBackground));
             if (!onlyBackground) live = result.State;
             hardwareRead = true;
-            if (tray != null)
-                tray.Text = result.Errors.Count == 0 ? "Nitro Mini" : T("Nitro Mini — есть ошибки", "Nitro Mini — settings error");
+            UpdateTrayStatus(result.Errors.Count != 0);
             if (interactive && result.Errors.Count > 0 && !closing)
                 ShowError(string.Join(Environment.NewLine, result.Errors));
             return result.Errors.Count == 0;
         }
         catch (Exception ex)
         {
+            UpdateTrayStatus(true);
             if (interactive && !closing) ShowError(ex.Message);
             else System.Diagnostics.Debug.WriteLine(ex.Message);
             return false;
@@ -326,86 +316,6 @@ public partial class MainWindow : Window
                 SetColor(Color.FromRgb((byte)rgb, (byte)(rgb >> 8), (byte)(rgb >> 16)));
         }
         finally { seeding = false; }
-    }
-
-    private void CreateTray()
-    {
-        trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        trayOpen = new Forms.ToolStripMenuItem();
-        trayExit = new Forms.ToolStripMenuItem();
-        trayStartup = new Forms.ToolStripMenuItem();
-        trayOpen.Click += (_, _) => RestoreFromTray();
-        trayExit.Click += (_, _) =>
-        {
-            closing = true;
-            timer.Stop();
-            keyboardTimer.Stop();
-            if (refreshing || queuedChanges != 0) Hide();
-            else Close();
-        };
-        trayStartup.Click += (_, _) =>
-        {
-            try
-            {
-                WindowsStartup.SetEnabled(!WindowsStartup.IsEnabled());
-                trayStartup.Checked = WindowsStartup.IsEnabled();
-            }
-            catch (Exception ex)
-            {
-                ShowError(T($"Не удалось изменить автозагрузку. {ex.Message}", $"Could not change startup settings. {ex.Message}"));
-            }
-        };
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.AddRange([trayOpen, trayStartup, trayExit]);
-        menu.Opening += (_, _) => ReadStartupSetting();
-        try { WindowsStartup.RefreshExecutable(); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-        ReadStartupSetting();
-        tray = new Forms.NotifyIcon
-        {
-            Icon = trayIcon ?? System.Drawing.SystemIcons.Application,
-            ContextMenuStrip = menu,
-            Text = "Nitro Mini",
-            Visible = true
-        };
-        tray.DoubleClick += (_, _) => RestoreFromTray();
-        UpdateTrayLabels();
-    }
-
-    private void ReadStartupSetting()
-    {
-        try { trayStartup!.Checked = WindowsStartup.IsEnabled(); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-    }
-
-    internal async void RestoreFromTray()
-    {
-        if (closing) return;
-        Show();
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
-        await pendingPoll;
-        if (Settings.IsEnabled && queuedChanges == 0 && !refreshing && !closing)
-            pendingPoll = Refresh(maintain: true);
-    }
-
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
-        if (tray == null || closing) return;
-        e.Cancel = true;
-        Hide();
-    }
-
-    protected override void OnClosed(EventArgs e)
-    {
-        timer.Stop();
-        keyboardTimer.Stop();
-        tray?.ContextMenuStrip?.Dispose();
-        tray?.Dispose();
-        trayIcon?.Dispose();
-        base.OnClosed(e);
-        Application.Current.Shutdown();
     }
 
     private bool SaveSettings(AppSettings updated)

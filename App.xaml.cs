@@ -9,7 +9,7 @@ public partial class App : Application
     private EventWaitHandle? showWindow;
     private RegisteredWaitHandle? listener;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         using var identity = WindowsIdentity.GetCurrent();
@@ -28,7 +28,7 @@ public partial class App : Application
         if (!background) window.Show();
         listener = ThreadPool.RegisterWaitForSingleObject(showWindow,
             (_, _) => Dispatcher.BeginInvoke(window.RestoreFromTray), null, Timeout.Infinite, false);
-        window.Initialize();
+        await window.InitializeAsync();
     }
 
     protected override void OnExit(ExitEventArgs e)
