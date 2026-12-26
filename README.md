@@ -32,9 +32,9 @@ Nitro Mini saves your profile and periodically checks enabled overrides. It can 
 
 ## Start with Windows
 
-For automatic startup, copy `NitroMini.exe` to `C:\Program Files\Nitro Mini` as an administrator. Exit any running instance, launch the protected copy and enable **Start with Windows** in the tray menu. Keep the executable at that location when updating.
+Enable **Start with Windows** in the tray menu. Windows Task Scheduler launches the same executable directly in the system tray when you sign in, including on battery power. Turn the option off to remove the task.
 
-Nitro Mini uses Windows Task Scheduler to start directly in the system tray when you sign in, including on battery power. Turn the option off to remove the task. Manual launches work from other folders.
+The task runs with administrator privileges. Choose a location you trust. If you move the executable, turn startup off and back on from the new location.
 
 ## Build from source
 
