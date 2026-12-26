@@ -60,9 +60,6 @@ public partial class MainWindow
         var menu = new Forms.ContextMenuStrip();
         menu.Items.AddRange([trayOpen, trayStartup, trayExit]);
         menu.Opening += (_, _) => ReadStartupSetting();
-        try { WindowsStartup.RefreshExecutable(); }
-        catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex.Message); }
-        ReadStartupSetting();
         tray = new Forms.NotifyIcon
         {
             Icon = trayIcon ?? System.Drawing.SystemIcons.Application,
@@ -88,7 +85,7 @@ public partial class MainWindow
             System.Diagnostics.Debug.WriteLine(ex);
             trayStartup.CheckState = Forms.CheckState.Indeterminate;
             trayStartup.Enabled = false;
-            trayStartup.ToolTipText = T("Не удалось проверить автозапуск.", "Could not check the startup setting.");
+            trayStartup.ToolTipText = ex.Message;
         }
     }
 

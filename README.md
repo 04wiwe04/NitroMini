@@ -21,14 +21,20 @@ A readable setting does not guarantee that the firmware will accept every change
 
 ## How to use it
 
-1. Save `NitroMini.exe` in a folder you intend to keep and launch it. Windows will ask for administrator permission.
+1. Launch `NitroMini.exe`. Windows will ask for administrator permission.
 2. Use the flags in the header to switch between English and Russian.
 3. Enter a value in **Target** and check the box to apply and maintain the limit. While checked, press Enter or leave the field to apply changes. Uncheck the box to restore the previous APU setting, remove the GPU frequency limit or restore the default GPU temperature target.
-4. Close the window to keep Nitro Mini running in the system tray. Use **Exit** in the tray menu to quit. Enable **Start with Windows** in the tray menu to start minimized to the tray when you sign in.
+4. Close the window to keep Nitro Mini running in the system tray. Use **Exit** in the tray menu to quit.
 
 When the GPU frequency limit is off, **Current** shows the maximum clock reported by the driver in MHz. The GPU’s actual clock varies with load.
 
 Nitro Mini saves your profile and periodically checks enabled overrides. It can reapply them after a change. Adjust one setting at a time and monitor temperatures and system stability.
+
+## Start with Windows
+
+For automatic startup, copy `NitroMini.exe` to `C:\Program Files\Nitro Mini` as an administrator. Exit any running instance, launch the protected copy and enable **Start with Windows** in the tray menu. Keep the executable at that location when updating.
+
+Nitro Mini uses Windows Task Scheduler to start directly in the system tray when you sign in, including on battery power. Turn the option off to remove the task. Manual launches work from other folders.
 
 ## Build from source
 
