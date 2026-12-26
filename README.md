@@ -40,10 +40,4 @@ dotnet publish -c Release -o release
 
 The output is `release\NitroMini.exe`. The self-contained build includes the .NET runtime.
 
-## Third-party components
-
-- [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) by namazso, © 2025. The embedded `RyzenSMU.bin` module is distributed under [LGPL 2.1 or later](PawnIO-LICENSE.txt). [Module source](https://github.com/namazso/PawnIO.Modules/blob/HEAD/RyzenSMU.p) · [Signed modules](https://github.com/namazso/PawnIO.Modules/releases)
-- [NvAPIWrapper.Net](https://github.com/falahati/NvAPIWrapper) 0.8.1.101 by Soroush Falahati, © 2018. [License](NvAPIWrapper-LICENSE.txt)
-- [System.Management](https://www.nuget.org/packages/System.Management/10.0.0) and the [.NET runtime](https://github.com/dotnet/runtime) by Microsoft and contributors.
-
 Nitro Mini is an independent project. It is not affiliated with Acer, AMD or NVIDIA.

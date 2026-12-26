@@ -21,11 +21,10 @@
     <PackageReference Include="NvAPIWrapper.Net" Version="0.8.1.101" />
     <PackageReference Include="System.Management" Version="10.0.0" />
     <EmbeddedResource Include="RyzenSMU.bin" />
-    <EmbeddedResource Include="PawnIO-LICENSE.txt" />
+    <EmbeddedResource Include="docs\THIRD-PARTY-NOTICES.txt" LogicalName="THIRD-PARTY-NOTICES.txt" />
     <Resource Include="NitroMini.ico" />
     <Using Remove="System.Windows.Forms" />
     <Using Remove="System.Drawing" />
   </ItemGroup>
   <Import Project="AppResources.targets" />
 </Project>
-
