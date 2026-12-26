@@ -513,8 +513,8 @@ internal sealed class Nvidia : IDisposable
     public void Set(int frequency)
     {
         if (!Maximum.HasValue || frequency != 0 && (frequency < 400 || frequency > Maximum))
-            throw new InvalidOperationException(T($"допустимо 400–{Maximum} МГц или 0 для сброса",
-                $"enter 400–{Maximum} MHz or 0 to reset"));
+            throw new InvalidOperationException(T($"допустимо 400–{Maximum} МГц",
+                $"enter 400–{Maximum} MHz"));
         Validate(frequency == 0 ? Native.Reset(device) : Native.Set(device, 0, (uint)frequency));
     }
 

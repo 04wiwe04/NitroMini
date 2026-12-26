@@ -128,7 +128,7 @@
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="GpuUnit" DockPanel.Dock="Right" Text="МГц" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Gpu" DockPanel.Dock="Right" Style="{StaticResource Limit}" ToolTip="Введи 0 для сброса лимита" AutomationProperties.Name="Лимит NVIDIA в мегагерцах" />
+                            <TextBox x:Name="Gpu" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="Лимит NVIDIA в мегагерцах" />
                             <TextBlock x:Name="GpuNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
                             <CheckBox x:Name="ChangeGpu" />
                         </DockPanel>

@@ -173,8 +173,8 @@ public partial class MainWindow : Window
     {
         if (!hardwareRead) return;
         Gpu.ToolTip = live.ClockAvailable
-            ? T($"400–{live.GpuMaximum} МГц. Введите 0 для сброса лимита.",
-                $"400–{live.GpuMaximum} MHz. Enter 0 to reset the limit.")
+            ? T($"400–{live.GpuMaximum} МГц. Снимите галочку, чтобы убрать лимит.",
+                $"400–{live.GpuMaximum} MHz. Uncheck to remove the limit.")
             : T("Лимит частоты недоступен", "Frequency limit unavailable");
 
         void EnableLimit(TextBox input, bool supported)
@@ -310,7 +310,7 @@ public partial class MainWindow : Window
             Seed(Stapm, ChangeStapm, profile?.Stapm, live.Apu.Stapm);
             Seed(Spl, ChangeSpl, profile?.Spl, live.Apu.Spl);
             Seed(Fpl, ChangeFpl, profile?.Fpl, live.Apu.Fpl);
-            Seed(Gpu, ChangeGpu, profile?.Gpu, live.Gpu);
+            Seed(Gpu, ChangeGpu, profile?.Gpu, live.Gpu is > 0 ? live.Gpu : null);
             Seed(GpuTemperature, ChangeGpuTemperature, profile?.GpuTemperature, live.GpuThermal?.Target);
             Battery.IsChecked = live.Battery;
             Fan.SelectedIndex = FanIndex(profile?.Fan ?? live.Fan);
@@ -441,14 +441,13 @@ public partial class MainWindow : Window
         Swatch.Background = new SolidColorBrush(color);
     }
 
-    private static int? ReadLimit(CheckBox check, TextBox input, string name, int min, int max, bool allowZero = false)
+    private static int? ReadLimit(CheckBox check, TextBox input, string name, int min, int max)
     {
         if (check.IsChecked != true) return null;
-        if (int.TryParse(input.Text, out int value) && ((value >= min && value <= max) || (allowZero && value == 0)))
+        if (int.TryParse(input.Text, out int value) && value >= min && value <= max)
             return value;
-        string reset = allowZero ? T(" или 0 для сброса", " or 0 to reset") : "";
-        throw new FormatException(T($"{name} · введи целое число от {min} до {max}{reset}.",
-            $"{name} · Enter a whole number from {min} to {max}{reset}."));
+        throw new FormatException(T($"{name} · введи целое число от {min} до {max}.",
+            $"{name} · Enter a whole number from {min} to {max}."));
     }
 
     private void ShowError(string message) => MessageBox.Show(this, message, "Nitro Mini", MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -478,11 +477,12 @@ public partial class MainWindow : Window
         int? desired;
         try
         {
-            desired = ReadLimit(check, input, field.Name, field.Min, field.Max, allowZero: input == Gpu);
+            desired = ReadLimit(check, input, field.Name, field.Min, field.Max);
         }
         catch (FormatException ex)
         {
             if (toggled) ShowCheckedState(check, previous.HasValue);
+            if (!toggled && !reportErrors) input.Text = previous?.ToString(CultureInfo.InvariantCulture) ?? "";
             if (toggled || reportErrors)
             {
                 ShowError(ex.Message);

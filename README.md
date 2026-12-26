@@ -23,7 +23,7 @@ A readable setting does not guarantee that the firmware will accept every change
 
 1. Save the executable in a folder you intend to keep and launch it. Windows will ask for administrator permission.
 2. Select the US flag for English or the Russian flag for Russian.
-3. Compare **Current** with **Target** before enabling a limit. With the box checked, press Enter or leave the field to apply an edit. A GPU frequency value of `0` resets the limit.
+3. Enter a value in **Target** and check the box to apply and maintain the limit. While checked, press Enter or leave the field to apply changes. Uncheck the box to restore the previous APU setting, remove the GPU frequency limit or restore the default GPU temperature target.
 4. Close the window to keep NitroMini running in the system tray. Use **Exit** in the tray menu to quit. Enable **Start with Windows** in the tray menu to start minimized to the tray when you sign in.
 
 NitroMini saves your profile and periodically checks enabled overrides. It can reapply them after a change. Adjust one setting at a time and monitor temperatures and system stability.

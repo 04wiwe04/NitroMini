@@ -20,7 +20,7 @@ internal sealed record SettingsProfile(int? Temperature, int? Stapm, int? Spl, i
     public SettingsProfile Validated() => new(
         Temperature is >= 50 and <= 100 ? Temperature : null,
         Wattage(Stapm), Wattage(Spl), Wattage(Fpl),
-        Gpu is 0 or >= 400 and <= 4000 ? Gpu : null,
+        Gpu is >= 400 and <= 4000 ? Gpu : null,
         Fan is 1 or 5 ? Fan : null,
         Battery,
         Color is >= 0 and <= 0xFFFFFF && Brightness is >= 0 and <= 100 ? Color : null,
