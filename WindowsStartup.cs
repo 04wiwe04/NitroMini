@@ -31,8 +31,8 @@ internal static class WindowsStartup
         if (enabled)
         {
             if (current != null && !IsOurEntry(current))
-                throw new InvalidOperationException(T("Имя NitroMini уже используется в автозагрузке.",
-                    "The NitroMini startup entry name is already in use."));
+                throw new InvalidOperationException(T("Запись автозагрузки для Nitro Mini уже занята.",
+                    "The startup entry for Nitro Mini is already in use."));
             UpdateExecutable();
             run.SetValue(EntryName, Command, RegistryValueKind.String);
         }
