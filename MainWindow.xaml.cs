@@ -27,22 +27,26 @@ public partial class MainWindow : Window
     private bool seeding;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer keyboardTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    private readonly Dictionary<TextBox, CheckBox> limitFields;
+    private sealed record LimitField(CheckBox Check, Override Kind, Func<SettingsProfile, int?> Read,
+        Func<SettingsProfile, int?, SettingsProfile> Write);
+
+    private readonly Dictionary<TextBox, LimitField> limitFields;
 
     public MainWindow()
     {
         InitializeComponent();
         limitFields = new()
         {
-            [Temperature] = ChangeTemperature,
-            [Stapm] = ChangeStapm,
-            [Spl] = ChangeSpl,
-            [Fpl] = ChangeFpl,
-            [Gpu] = ChangeGpu,
-            [GpuTemperature] = ChangeGpuTemperature
+            [Temperature] = new(ChangeTemperature, Override.Temperature, p => p.Temperature, (p, v) => p with { Temperature = v }),
+            [Stapm] = new(ChangeStapm, Override.Stapm, p => p.Stapm, (p, v) => p with { Stapm = v }),
+            [Spl] = new(ChangeSpl, Override.Spl, p => p.Spl, (p, v) => p with { Spl = v }),
+            [Fpl] = new(ChangeFpl, Override.Fpl, p => p.Fpl, (p, v) => p with { Fpl = v }),
+            [Gpu] = new(ChangeGpu, Override.Gpu, p => p.Gpu, (p, v) => p with { Gpu = v }),
+            [GpuTemperature] = new(ChangeGpuTemperature, Override.GpuTemperature, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
         };
-        foreach (var (input, check) in limitFields)
+        foreach (var (input, field) in limitFields)
         {
+            var check = field.Check;
             check.Checked += Toggle;
             check.Unchecked += Toggle;
             void Toggle(object sender, RoutedEventArgs e)
@@ -157,13 +161,13 @@ public partial class MainWindow : Window
     {
         if (!hardwareRead) return;
         Gpu.ToolTip = live.ClockAvailable
-            ? T($"400–{live.GpuMaximum} МГц. Снимите галочку, чтобы убрать лимит.",
-                $"400–{live.GpuMaximum} MHz. Uncheck to remove the limit.")
+            ? T($"{Nvidia.MinClock}–{live.GpuMaximum} МГц. Снимите галочку, чтобы убрать лимит.",
+                $"{Nvidia.MinClock}–{live.GpuMaximum} MHz. Uncheck to remove the limit.")
             : T("Лимит частоты недоступен", "Frequency limit unavailable");
 
         void EnableLimit(TextBox input, bool supported)
         {
-            input.IsEnabled = limitFields[input].IsEnabled = supported;
+            input.IsEnabled = limitFields[input].Check.IsEnabled = supported;
         }
         EnableLimit(Temperature, live.Apu.Temperature > 0);
         EnableLimit(Stapm, live.Apu.Stapm > 0);
@@ -227,7 +231,6 @@ public partial class MainWindow : Window
 
     private static string Hex(int rgb) => $"#{(byte)rgb:X2}{(byte)(rgb >> 8):X2}{(byte)(rgb >> 16):X2}";
 
-
     private async Task RecordBoot()
     {
         try
@@ -289,18 +292,19 @@ public partial class MainWindow : Window
         seeding = true;
         try
         {
-            void Seed(TextBox field, CheckBox box, int? savedValue, float? current)
+            foreach (var (input, field) in limitFields)
             {
-                field.Text = savedValue?.ToString(CultureInfo.InvariantCulture) ??
-                    current?.ToString("0", CultureInfo.InvariantCulture) ?? "";
-                box.IsChecked = savedValue.HasValue;
+                int? value = field.Read(profile ?? SettingsProfile.Empty);
+                float? current = field.Kind switch
+                {
+                    Override.Gpu => DisplayedGpuLimit,
+                    Override.GpuTemperature => live.GpuThermal?.Target,
+                    _ when ToApuLimit(field.Kind) is { } limit => live.Apu.Get(limit),
+                    _ => throw new InvalidOperationException()
+                };
+                input.Text = (value ?? current)?.ToString("0", CultureInfo.InvariantCulture) ?? "";
+                field.Check.IsChecked = value.HasValue;
             }
-            Seed(Temperature, ChangeTemperature, profile?.Temperature, live.Apu.Temperature);
-            Seed(Stapm, ChangeStapm, profile?.Stapm, live.Apu.Stapm);
-            Seed(Spl, ChangeSpl, profile?.Spl, live.Apu.Spl);
-            Seed(Fpl, ChangeFpl, profile?.Fpl, live.Apu.Fpl);
-            Seed(Gpu, ChangeGpu, profile?.Gpu, DisplayedGpuLimit);
-            Seed(GpuTemperature, ChangeGpuTemperature, profile?.GpuTemperature, live.GpuThermal?.Target);
             Battery.IsChecked = live.Battery;
             Fan.SelectedIndex = FanIndex(profile?.Fan ?? live.Fan);
             ChangeKeyboard.IsChecked = profile?.Color != null;
@@ -363,30 +367,24 @@ public partial class MainWindow : Window
 
     private void CommitLimit(TextBox input, bool toggled = false, bool reportErrors = false)
     {
-        if (seeding || closing || !Settings.IsEnabled) return;
-        if (!input.IsEnabled) return;
-        CheckBox check = limitFields[input];
+        if (seeding || closing || !Settings.IsEnabled || !input.IsEnabled) return;
+        var field = limitFields[input];
+        var check = field.Check;
         if (!toggled && check.IsChecked != true) return;
 
-        (Override Kind, string Name, int Min, int Max, Func<SettingsProfile, int?> Read,
-            Func<SettingsProfile, int?, SettingsProfile> Write) field = input.Name switch
-            {
-                nameof(Temperature) => (Override.Temperature, T("Температура APU", "APU temperature"), 50, 100,
-                    profile => profile.Temperature, (profile, value) => profile with { Temperature = value }),
-                nameof(Stapm) => (Override.Stapm, "STAPM", 5, 80, profile => profile.Stapm, (profile, value) => profile with { Stapm = value }),
-                nameof(Spl) => (Override.Spl, "SPL", 5, 80, profile => profile.Spl, (profile, value) => profile with { Spl = value }),
-                nameof(Fpl) => (Override.Fpl, "FPL", 5, 80, profile => profile.Fpl, (profile, value) => profile with { Fpl = value }),
-                nameof(GpuTemperature) => (Override.GpuTemperature, T("Температура GPU", "GPU temperature"),
-                    live.GpuThermal?.Minimum ?? 1, live.GpuThermal?.Maximum ?? 120,
-                    profile => profile.GpuTemperature, (profile, value) => profile with { GpuTemperature = value }),
-                nameof(Gpu) => (Override.Gpu, "NVIDIA GPU", 400, live.GpuMaximum.GetValueOrDefault(), profile => profile.Gpu, (profile, value) => profile with { Gpu = value }),
-                _ => throw new ArgumentOutOfRangeException(nameof(input))
-            };
+        var (name, min, max) = field.Kind switch
+        {
+            Override.Temperature => (T("Температура APU", "APU temperature"), Apu.MinTemperature, Apu.MaxTemperature),
+            Override.GpuTemperature => (T("Температура GPU", "GPU temperature"),
+                live.GpuThermal?.Minimum ?? 1, live.GpuThermal?.Maximum ?? 120),
+            Override.Gpu => ("NVIDIA GPU", Nvidia.MinClock, live.GpuMaximum.GetValueOrDefault()),
+            _ => (field.Kind.ToString().ToUpperInvariant(), Apu.MinWatts, Apu.MaxWatts)
+        };
         int? previous = field.Read(saved.Profile ?? SettingsProfile.Empty);
         int? desired;
         try
         {
-            desired = ReadLimit(check, input, field.Name, field.Min, field.Max);
+            desired = ReadLimit(check, input, name, min, max);
         }
         catch (FormatException ex)
         {
@@ -466,103 +464,5 @@ public partial class MainWindow : Window
             if (!success && ChangeKeyboard.IsChecked == enabled)
                 ShowCheckedState(ChangeKeyboard, saved.Profile?.Color != null);
         }, Override.Keyboard);
-    }
-
-    private void QueueChange(Func<SettingsProfile, SettingsProfile> edit, bool apply, Action<bool> completed,
-        Override affected = Override.None)
-    {
-        queuedChanges++;
-        pendingChanges = ProcessChange(pendingChanges, edit, apply, completed, affected);
-    }
-
-    private async Task ProcessChange(Task previous, Func<SettingsProfile, SettingsProfile> edit, bool apply,
-        Action<bool> completed, Override affected)
-    {
-        bool success = false;
-        try
-        {
-            await previous;
-            await pendingPoll;
-            if (closing) return;
-            SettingsProfile before = saved.Profile ?? SettingsProfile.Empty;
-            SettingsProfile profile = edit(before);
-            RestorePoints original = saved.Original ?? RestorePoints.Empty;
-            ApuLimit? apuLimit = affected switch
-            {
-                Override.Temperature => ApuLimit.Temperature,
-                Override.Stapm => ApuLimit.Stapm,
-                Override.Spl => ApuLimit.Spl,
-                Override.Fpl => ApuLimit.Fpl,
-                _ => null
-            };
-            string? missing = null;
-            if (apply)
-            {
-                if (apuLimit is { } limit && !before.Overrides(limit))
-                {
-                    float? value = await Task.Run(() =>
-                    {
-                        using var apu = new Apu();
-                        return apu.ReadLimits().Get(limit);
-                    });
-                    if (value is not > 0)
-                        throw new InvalidOperationException(T("Не удалось прочитать исходный лимит APU.",
-                            "Could not read the original APU limit."));
-                    original = original with { Apu = original.Apu.With(limit, value) };
-                    if (!SaveSettings(saved with { Original = original })) return;
-                }
-                if (affected == Override.Keyboard && !before.Color.HasValue)
-                {
-                    KeyboardPreset baseline = await Task.Run(() =>
-                    {
-                        using var acer = new AcerWmi();
-                        return acer.ReadKeyboardPreset();
-                    });
-                    original = original with { Keyboard = baseline };
-                    if (!SaveSettings(saved with { Original = original })) return;
-                }
-                if (!await Refresh(manual: edit(SettingsProfile.Empty))) return;
-            }
-            else if (affected == Override.Gpu)
-            {
-                if (!await Refresh(manual: SettingsProfile.Empty with { Gpu = 0 })) return;
-            }
-            else if (affected == Override.GpuTemperature)
-            {
-                if (!await Refresh(manual: SettingsProfile.Empty with { GpuTemperature = 0 })) return;
-            }
-            else if (apuLimit is { } limit && before.Overrides(limit))
-            {
-                if (original.Apu.Get(limit) is float value)
-                {
-                    if (!await Refresh(restoreApu: (limit, value))) return;
-                    original = original with { Apu = original.Apu.With(limit, null) };
-                }
-                else missing = T("Старая версия не сохранила исходный лимит APU. Перезагрузи ноутбук, чтобы прошивка вернула штатный лимит.",
-                    "The previous version did not record the original APU limit. Restart the laptop to restore the firmware limit.");
-            }
-            else if (affected == Override.Keyboard && before.Color.HasValue)
-            {
-                if (original.Keyboard is { IsValid: true } baseline)
-                {
-                    if (!await Refresh(restoreKeyboard: baseline)) return;
-                    original = original with { Keyboard = null };
-                }
-                else missing = T("Старая версия не сохранила прежнюю подсветку. После снятия галочки её можно задать заново.",
-                    "The previous version did not record the original lighting. You can set it again after clearing the checkbox.");
-            }
-            success = SaveSettings(saved with { Profile = profile.IsEmpty ? null : profile, Original = original });
-            if (success && missing != null && !closing) ShowError(missing);
-        }
-        catch (Exception ex)
-        {
-            if (!closing) ShowError(ex.Message);
-        }
-        finally
-        {
-            completed(success);
-            queuedChanges--;
-            if (closing && queuedChanges == 0 && !refreshing) Close();
-        }
     }
 }
