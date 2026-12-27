@@ -101,19 +101,19 @@
                             <TextBlock x:Name="PowerUnit1" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
                             <TextBox x:Name="Stapm" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="STAPM в ваттах" />
                             <TextBlock x:Name="StapmNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeStapm" Content="STAPM" />
+                            <CheckBox x:Name="ChangeStapm" Content="STAPM · Постоянный лимит" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="PowerUnit2" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
                             <TextBox x:Name="Spl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="SPL в ваттах" />
                             <TextBlock x:Name="SplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeSpl" Content="SPL · длительный лимит" />
+                            <CheckBox x:Name="ChangeSpl" Content="SPL · Длительный лимит" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="PowerUnit3" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
                             <TextBox x:Name="Fpl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="FPL в ваттах" />
                             <TextBlock x:Name="FplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeFpl" Content="FPL · краткосрочный лимит" />
+                            <CheckBox x:Name="ChangeFpl" Content="FPL · Краткосрочный лимит" />
                         </DockPanel>
                     </StackPanel>
                 </Border>

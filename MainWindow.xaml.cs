@@ -84,14 +84,6 @@ public partial class MainWindow : Window
 
     internal async Task InitializeAsync()
     {
-        if (!Hardware.IsNitro)
-        {
-            if (IsVisible) ShowError(T("Для запуска нужен совместимый ноутбук Acer Nitro.",
-                "A compatible Acer Nitro laptop is required."));
-            Close();
-            return;
-        }
-
         loaded = true;
         CreateTray();
         await Refresh();
@@ -121,8 +113,9 @@ public partial class MainWindow : Window
         ApuCurrent.Text = GpuCurrent.Text = T("Сейчас", "Current");
         ApuTarget.Text = GpuTarget.Text = T("Задать", "Target");
         ChangeTemperature.Content = T("Предел температуры", "Temperature limit");
-        ChangeSpl.Content = T("SPL · длительный лимит", "SPL · Slow power limit");
-        ChangeFpl.Content = T("FPL · краткосрочный лимит", "FPL · Fast power limit");
+        ChangeStapm.Content = T("STAPM · Постоянный лимит", "STAPM · Sustained power limit");
+        ChangeSpl.Content = T("SPL · Длительный лимит", "SPL · Slow power limit");
+        ChangeFpl.Content = T("FPL · Краткосрочный лимит", "FPL · Fast power limit");
         ChangeGpu.Content = T("Лимит частоты GPU", "GPU frequency limit");
         ChangeGpuTemperature.Content = T("Целевая температура GPU", "GPU temperature target");
         PowerUnit1.Text = PowerUnit2.Text = PowerUnit3.Text = T("Вт", "W");

@@ -1,23 +1,24 @@
 # Nitro Mini
 
-A lightweight Windows utility for Acer Nitro laptops. Adjust CPU and GPU limits, fan profiles, battery charging and keyboard lighting from one window.
-
-[**Download Nitro Mini**](https://github.com/04wiwe04/NitroMini/releases/latest/download/NitroMini.exe) · [Release notes](https://github.com/04wiwe04/NitroMini/releases/latest) · [Build from source](#build-from-source)
+A lightweight Windows utility for the Acer Nitro 16 AN16-41. Adjust CPU and GPU limits, fan profiles, battery charging and keyboard lighting from one window.
 
 **Windows x64** · **English and Russian** · **Administrator privileges required**
 
-![Nitro Mini in English showing current values and editable limits with sample readings](docs/nitromini.png)
+**Requires an AMD Ryzen 7 7840HS and an NVIDIA GeForce RTX 4070 Laptop GPU.** Other configurations are not supported.
+
+[**Download Nitro Mini**](https://github.com/04wiwe04/NitroMini/releases/latest/download/NitroMini.exe) · [Release notes](https://github.com/04wiwe04/NitroMini/releases/latest) · [Build from source](#build-from-source)
+
+![Nitro Mini in English with sample readings](docs/nitromini.png)
 
 ## Compatibility
 
-Nitro Mini is designed for Acer Nitro laptops. Available features vary by laptop model, hardware configuration, firmware and installed drivers. Nitro Mini checks each feature separately. Controls are disabled when their status cannot be read or the required interface is unavailable.
+This build targets the Acer Nitro AN16-41 with an AMD Ryzen 7 7840HS and an NVIDIA GeForce RTX 4070 Laptop GPU (Acer subsystem 16791025). It checks the configuration before opening the controls or applying a saved profile.
 
-- **AMD APU limits** require a compatible Phoenix controller, a supported power management table and a separate [PawnIO](https://pawnio.eu) installation. Other processors can still use the remaining controls.
-- **NVIDIA controls** require a single mobile NVIDIA GPU identified by both driver interfaces. Clock limits and temperature targets are checked independently.
-- **Fan profiles and battery charging** depend on the features reported by Acer firmware. Turbo also requires AC power.
-- **Keyboard lighting** requires compatible four-zone RGB controls.
+- Install [PawnIO](https://pawnio.eu) separately to control APU limits. STAPM sets the sustained power limit, SPL the slow power limit and FPL the fast power limit. All three are in watts.
+- GPU controls require a single NVIDIA adapter and working NVML and NVAPI drivers.
+- Turbo requires AC power. The battery, fan and four-zone lighting controls use Acer firmware interfaces.
 
-A readable setting does not guarantee that the firmware will accept every change. Nitro Mini has not been tested on every Nitro model.
+If a setting cannot be read, its control stays disabled.
 
 ## How to use it
 

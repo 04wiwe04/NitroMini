@@ -14,27 +14,28 @@ namespace NitroMini;
 internal static class Hardware
 {
     private const string Bios = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS";
-    public static string Model { get; } = (Registry.GetValue(Bios, "SystemProductName", "") as string ?? "").Trim();
-    public static bool IsNitro { get; } = MatchesLaptop(
-        Registry.GetValue(Bios, "SystemManufacturer", "") as string, Model);
+    private const string Cpu = @"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+    public const string Model = "Nitro AN16-41";
 
-    // Check Acer notebook product codes, including Nitro V and Nitro Lite.
-    internal static bool MatchesLaptop(string? manufacturer, string product) =>
-        string.Equals(manufacturer?.Trim(), "Acer", StringComparison.OrdinalIgnoreCase) &&
-        System.Text.RegularExpressions.Regex.IsMatch(product.Trim(),
-            @"^(?:Acer\s+)?(?:Nitro(?:\s+(?:V|Lite))?(?:\s+\d{1,2})?\s+)?(?:ANV?[0-9]{2,3}|NL[0-9]{2,3})[A-Z]*-[A-Z0-9]+(?:[-_ ].*)?$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    internal static bool MatchesPlatform(string manufacturer, string product, string processor, int signature) =>
+        manufacturer.Trim().Equals("Acer", StringComparison.OrdinalIgnoreCase) &&
+        product.Trim().Equals(Model, StringComparison.OrdinalIgnoreCase) &&
+        processor.Trim().Equals("AMD Ryzen 7 7840HS w/ Radeon 780M Graphics", StringComparison.OrdinalIgnoreCase) &&
+        (signature & 0x0FFF0FF0) == 0x00A70F40; // Phoenix family 19h, model 74h, any stepping.
 
-    internal static bool PhoenixSignature(string vendor, int signature)
+    public static bool CheckConfiguration()
     {
-        int family = ((signature >> 8) & 15) + ((signature >> 20) & 255);
-        int model = ((signature >> 12) & 0xF0) | ((signature >> 4) & 15);
-        return vendor == "AuthenticAMD" && family == 0x19 && model is 0x74 or 0x75;
-    }
+        static string Read(string key, string name) => Registry.GetValue(key, name, null) as string ?? "";
+        if (!MatchesPlatform(Read(Bios, "SystemManufacturer"), Read(Bios, "SystemProductName"),
+            Read(Cpu, "ProcessorNameString"), System.Runtime.Intrinsics.X86.X86Base.CpuId(1, 0).Eax))
+            return false;
 
-    public static bool IsPhoenix => IsNitro && System.Runtime.Intrinsics.X86.X86Base.IsSupported &&
-        PhoenixSignature(Registry.GetValue(@"HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
-            "VendorIdentifier", "") as string ?? "", System.Runtime.Intrinsics.X86.X86Base.CpuId(1, 0).Eax);
+        // Identify the built-in RTX 4070 even if its driver is temporarily unavailable.
+        using var search = new ManagementObjectSearcher(
+            "SELECT DeviceID FROM Win32_PnPEntity WHERE Present = TRUE AND DeviceID LIKE 'PCI%VEN_10DE&DEV_2860&SUBSYS_16791025&%'");
+        using var devices = search.Get();
+        return devices.Count == 1;
+    }
 }
 
 [Flags]
@@ -47,9 +48,6 @@ internal sealed class AcerWmi : IDisposable
 
     private static ManagementObject Open(string className)
     {
-        if (!Hardware.IsNitro)
-            throw new InvalidOperationException(T("требуется ноутбук Acer Nitro", "an Acer Nitro laptop is required"));
-
         using var search = new ManagementObjectSearcher(@"root\WMI", $"SELECT * FROM {className}");
         using var instances = search.Get();
         using var cursor = instances.GetEnumerator();
@@ -271,8 +269,6 @@ internal sealed class Apu : IDisposable
 
     public Apu()
     {
-        if (!Hardware.IsPhoenix)
-            throw new InvalidOperationException(T("несовместимый контроллер APU", "unsupported APU controller"));
         if (!File.Exists(LibraryPath))
             throw new InvalidOperationException(T("не найдена библиотека установленного PawnIO", "the PawnIO library was not found"));
 
@@ -467,7 +463,6 @@ internal sealed class Nvidia : IDisposable
 
     public Nvidia()
     {
-        if (!Hardware.IsNitro) throw new NotSupportedException();
         Validate(Native.Init());
         try
         {
@@ -480,9 +475,9 @@ internal sealed class Nvidia : IDisposable
             byte[] name = new byte[128];
             Validate(Native.Name(device, name, (uint)name.Length));
             string nvmlName = System.Text.Encoding.ASCII.GetString(name).TrimEnd('\0');
-            if (!SameMobileGpu(nvmlName, physicalGpu.FullName,
-                physicalGpu.SystemType == NvAPIWrapper.Native.GPU.SystemType.Laptop))
-                throw new NotSupportedException("No matching mobile NVIDIA GPU");
+            if (!IsTargetGpu(nvmlName) || !IsTargetGpu(physicalGpu.FullName) ||
+                physicalGpu.SystemType != NvAPIWrapper.Native.GPU.SystemType.Laptop)
+                throw new NotSupportedException("Expected GeForce RTX 4070 Laptop GPU");
 
             // Thermal policies may be available even when clock queries are unsupported.
             if (Native.MaxClock(device, 0, out uint maximum) == 0 && maximum is >= 400 and <= 4000)
@@ -491,13 +486,8 @@ internal sealed class Nvidia : IDisposable
         catch { Native.Shutdown(); throw; }
     }
 
-    internal static bool SameMobileGpu(string first, string second, bool laptop)
-    {
-        static string Normalize(string name) => name.Replace("NVIDIA ", "", StringComparison.OrdinalIgnoreCase).Trim();
-        return laptop && !string.IsNullOrWhiteSpace(first) &&
-            Normalize(first).Equals(Normalize(second), StringComparison.OrdinalIgnoreCase);
-    }
-
+    internal static bool IsTargetGpu(string name) =>
+        name.Trim() is "NVIDIA GeForce RTX 4070 Laptop GPU" or "GeForce RTX 4070 Laptop GPU";
     public int? Maximum { get; }
 
     public int? ReadLimit()

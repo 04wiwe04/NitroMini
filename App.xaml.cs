@@ -23,6 +23,23 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        try
+        {
+            if (!Hardware.CheckConfiguration())
+            {
+                if (!background) MessageBox.Show(UiLanguage.T(
+                    "Требуется Acer Nitro AN16-41 с Ryzen 7 7840HS и RTX 4070 Laptop.",
+                    "Requires an Acer Nitro AN16-41 with Ryzen 7 7840HS and RTX 4070 Laptop."), "Nitro Mini");
+                Shutdown();
+                return;
+            }
+        }
+        catch (Exception error) when (error is System.Management.ManagementException or System.Runtime.InteropServices.COMException or UnauthorizedAccessException)
+        {
+            if (!background) MessageBox.Show(error.Message, "Nitro Mini");
+            Shutdown();
+            return;
+        }
         var window = new MainWindow();
         MainWindow = window;
         if (!background) window.Show();
