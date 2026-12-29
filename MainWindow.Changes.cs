@@ -4,24 +4,15 @@ namespace NitroMini;
 
 public partial class MainWindow
 {
-    private static ApuLimit? ToApuLimit(Override kind) => kind switch
-    {
-        Override.Temperature => ApuLimit.Temperature,
-        Override.Stapm => ApuLimit.Stapm,
-        Override.Spl => ApuLimit.Spl,
-        Override.Fpl => ApuLimit.Fpl,
-        _ => null
-    };
-
     private void QueueChange(Func<SettingsProfile, SettingsProfile> edit, bool apply, Action<bool> completed,
-        Override affected = Override.None)
+        LimitField? field = null)
     {
         queuedChanges++;
-        pendingChanges = ProcessChange(pendingChanges, edit, apply, completed, affected);
+        pendingChanges = ProcessChange(pendingChanges, edit, apply, completed, field);
     }
 
     private async Task ProcessChange(Task previous, Func<SettingsProfile, SettingsProfile> edit, bool apply,
-        Action<bool> completed, Override affected)
+        Action<bool> completed, LimitField? field)
     {
         bool success = false;
         try
@@ -32,11 +23,11 @@ public partial class MainWindow
             SettingsProfile before = saved.Profile ?? SettingsProfile.Empty;
             SettingsProfile profile = edit(before);
             RestorePoints original = saved.Original ?? RestorePoints.Empty;
-            ApuLimit? apuLimit = ToApuLimit(affected);
+            bool active = field?.Read(before) != null;
             string? missing = null;
             if (apply)
             {
-                if (apuLimit is { } limit && !before.Overrides(limit))
+                if (field?.Apu is { } limit && !active)
                 {
                     float? value = await Task.Run(() =>
                     {
@@ -47,9 +38,17 @@ public partial class MainWindow
                         throw new InvalidOperationException(T("Не удалось прочитать исходный лимит APU.",
                             "Could not read the original APU limit."));
                     original = original with { Apu = original.Apu.With(limit, value) };
-                    if (!SaveSettings(saved with { Original = original })) return;
                 }
-                if (affected == Override.Keyboard && !before.Color.HasValue)
+                if (field?.Check == ChangeOffset && !active)
+                {
+                    int baseline = await Task.Run(() =>
+                    {
+                        using var gpu = new Nvidia();
+                        return gpu.ReadOffset().Value;
+                    });
+                    original = original with { Offset = baseline };
+                }
+                if (profile.Color.HasValue && !before.Color.HasValue)
                 {
                     KeyboardPreset baseline = await Task.Run(() =>
                     {
@@ -57,19 +56,20 @@ public partial class MainWindow
                         return acer.ReadKeyboardPreset();
                     });
                     original = original with { Keyboard = baseline };
-                    if (!SaveSettings(saved with { Original = original })) return;
                 }
+                if (original != (saved.Original ?? RestorePoints.Empty) && !SaveSettings(saved with { Original = original })) return;
                 if (!await Refresh(manual: edit(SettingsProfile.Empty))) return;
             }
-            else if (affected == Override.Gpu)
+            else if (field?.Check == ChangeOffset && active)
             {
-                if (!await Refresh(manual: SettingsProfile.Empty with { Gpu = 0 })) return;
+                if (!await Refresh(manual: SettingsProfile.Empty with { Offset = original.Offset ?? 0 })) return;
+                original = original with { Offset = null };
             }
-            else if (affected == Override.GpuTemperature)
+            else if (field?.Check == ChangeGpu || field?.Check == ChangeGpuTemperature)
             {
-                if (!await Refresh(manual: SettingsProfile.Empty with { GpuTemperature = 0 })) return;
+                if (!await Refresh(manual: field.Write(SettingsProfile.Empty, 0))) return;
             }
-            else if (apuLimit is { } limit && before.Overrides(limit))
+            else if (field?.Apu is { } limit && active)
             {
                 if (original.Apu.Get(limit) is float value)
                 {
@@ -79,7 +79,7 @@ public partial class MainWindow
                 else missing = T("Старая версия не сохранила исходный лимит APU. Перезагрузи ноутбук, чтобы прошивка вернула штатный лимит.",
                     "The previous version did not record the original APU limit. Restart the laptop to restore the firmware limit.");
             }
-            else if (affected == Override.Keyboard && before.Color.HasValue)
+            else if (!profile.Color.HasValue && before.Color.HasValue)
             {
                 if (original.Keyboard is { IsValid: true } baseline)
                 {

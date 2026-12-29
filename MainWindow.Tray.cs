@@ -8,9 +8,9 @@ namespace NitroMini;
 public partial class MainWindow
 {
     private Forms.NotifyIcon? tray;
-    private Forms.ToolStripMenuItem? trayOpen;
-    private Forms.ToolStripMenuItem? trayExit;
-    private Forms.ToolStripMenuItem? trayStartup;
+    private readonly Forms.ToolStripMenuItem trayOpen = new();
+    private readonly Forms.ToolStripMenuItem trayExit = new();
+    private readonly Forms.ToolStripMenuItem trayStartup = new();
     private System.Drawing.Icon? trayIcon;
 
     private bool settingsError;
@@ -25,17 +25,14 @@ public partial class MainWindow
     private void UpdateTrayLabels()
     {
         UpdateTrayStatus(settingsError);
-        if (trayOpen != null) trayOpen.Text = T("Открыть", "Open");
-        if (trayExit != null) trayExit.Text = T("Выход", "Exit");
-        if (trayStartup != null) trayStartup.Text = T("Запускать вместе с Windows", "Start with Windows");
+        trayOpen.Text = T("Открыть", "Open");
+        trayExit.Text = T("Выход", "Exit");
+        trayStartup.Text = T("Запускать вместе с Windows", "Start with Windows");
     }
 
     private void CreateTray()
     {
         trayIcon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        trayOpen = new Forms.ToolStripMenuItem();
-        trayExit = new Forms.ToolStripMenuItem();
-        trayStartup = new Forms.ToolStripMenuItem();
         trayOpen.Click += (_, _) => RestoreFromTray();
         trayExit.Click += (_, _) =>
         {
@@ -73,7 +70,6 @@ public partial class MainWindow
 
     private void ReadStartupSetting()
     {
-        if (trayStartup == null) return;
         try
         {
             trayStartup.Checked = WindowsStartup.IsEnabled();

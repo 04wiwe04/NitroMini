@@ -93,27 +93,21 @@
                         </DockPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="°C" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Temperature" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="Предел температуры в градусах" />
+                            <TextBox x:Name="Temperature" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
                             <TextBlock x:Name="TemperatureNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeTemperature" Content="Предел температуры" />
-                        </DockPanel>
-                        <DockPanel>
-                            <TextBlock x:Name="PowerUnit1" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Stapm" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="STAPM в ваттах" />
-                            <TextBlock x:Name="StapmNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeStapm" Content="STAPM · Постоянный лимит" />
+                            <CheckBox x:Name="ChangeTemperature" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="PowerUnit2" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Spl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="SPL в ваттах" />
+                            <TextBox x:Name="Spl" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
                             <TextBlock x:Name="SplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeSpl" Content="SPL · Длительный лимит" />
+                            <CheckBox x:Name="ChangeSpl" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="PowerUnit3" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Fpl" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="FPL в ваттах" />
+                            <TextBox x:Name="Fpl" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
                             <TextBlock x:Name="FplNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeFpl" Content="FPL · Краткосрочный лимит" />
+                            <CheckBox x:Name="ChangeFpl" />
                         </DockPanel>
                     </StackPanel>
                 </Border>
@@ -128,9 +122,15 @@
                         </DockPanel>
                         <DockPanel>
                             <TextBlock x:Name="GpuUnit" DockPanel.Dock="Right" Text="МГц" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="Gpu" DockPanel.Dock="Right" Style="{StaticResource Limit}" AutomationProperties.Name="Лимит NVIDIA в мегагерцах" />
+                            <TextBox x:Name="Gpu" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
                             <TextBlock x:Name="GpuNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
                             <CheckBox x:Name="ChangeGpu" />
+                        </DockPanel>
+                        <DockPanel>
+                            <TextBlock x:Name="OffsetUnit" DockPanel.Dock="Right" Text="МГц" Style="{StaticResource Unit}" />
+                            <TextBox x:Name="Offset" MaxLength="5" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
+                            <TextBlock x:Name="OffsetNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
+                            <CheckBox x:Name="ChangeOffset" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="°C" Style="{StaticResource Unit}" />

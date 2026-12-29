@@ -4,7 +4,7 @@ using static NitroMini.UiLanguage;
 namespace NitroMini;
 
 internal readonly record struct LiveSettings(ApuState Apu, int? Gpu, int? GpuMaximum,
-    int? Fan, bool? Battery, KeyboardState? Keyboard, GpuThermalState? GpuThermal, FanProfiles Profiles = FanProfiles.None)
+    int? Fan, bool? Battery, KeyboardState? Keyboard, GpuThermalState? GpuThermal, FanProfiles Profiles, ClockOffset? Offset)
 {
     internal bool FanAvailable(int mode) => Fan.HasValue && mode switch
     {
@@ -17,10 +17,10 @@ internal readonly record struct LiveSettings(ApuState Apu, int? Gpu, int? GpuMax
     internal SettingsProfile Supported(SettingsProfile p) => p with
     {
         Temperature = Apu.Temperature > 0 ? p.Temperature : null,
-        Stapm = Apu.Stapm > 0 ? p.Stapm : null,
         Spl = Apu.Spl > 0 ? p.Spl : null,
         Fpl = Apu.Fpl > 0 ? p.Fpl : null,
         Gpu = ClockAvailable && (p.Gpu == 0 || p.Gpu >= Nvidia.MinClock && p.Gpu <= GpuMaximum) ? p.Gpu : null,
+        Offset = p.Offset is int value && Offset?.Supports(value) == true ? value : null,
         GpuTemperature = GpuThermal is { } t && (p.GpuTemperature == 0 ||
             p.GpuTemperature >= t.Minimum && p.GpuTemperature <= t.Maximum) ? p.GpuTemperature : null,
         Fan = p.Fan is int mode && FanAvailable(mode) ? mode : null,
@@ -41,12 +41,13 @@ internal static class SettingsMonitor
         bool readBattery = !onlyActive || target?.Battery != null;
         bool readKeyboard = !onlyActive || target?.Color != null;
         bool readFan = !onlyActive || target?.Fan != null;
+        bool readOffset = !onlyActive || target?.Offset != null;
         bool readClock = !onlyActive || target?.Gpu != null;
         bool readThermal = !onlyActive || target?.GpuTemperature != null;
         // A failed restore must report the original PawnIO error to the user.
         bool readApu = !onlyActive || target?.HasApuLimits == true;
         using var apu = restoreApu.HasValue ? new Apu() : readApu ? TryRead(() => new Apu()) : null;
-        using var nvidia = readClock || readThermal ? TryRead(() => new Nvidia()) : null;
+        using var nvidia = readClock || readThermal || readOffset ? TryRead(() => new Nvidia()) : null;
 
         LiveSettings Read() => new(
             apu == null ? default : TryRead(apu.ReadLimits),
@@ -56,7 +57,8 @@ internal static class SettingsMonitor
             readBattery ? TryRead<bool?>(() => acer.ReadBatteryLimit()) : null,
             readKeyboard ? TryRead<KeyboardState?>(() => acer.ReadKeyboard()) : null,
             readThermal && nvidia != null ? TryRead<GpuThermalState?>(() => nvidia.ReadThermalTarget()) : null,
-            readFan ? TryRead(acer.ReadProfiles) : FanProfiles.None);
+            readFan ? TryRead(acer.ReadProfiles) : FanProfiles.None,
+            readOffset && nvidia != null ? TryRead<ClockOffset?>(() => nvidia.ReadOffset()) : null);
 
         var current = Read();
         List<string> errors = [];
@@ -84,13 +86,13 @@ internal static class SettingsMonitor
             if (!current.Keyboard.HasValue) errors.Add(unavailable);
             else Set(T("Подсветка", "Keyboard lighting"), () => acer.RestoreKeyboard(restoreKeyboard));
         }
-        if (target == null) return new MonitorResult(wrote ? Read() : current, errors);
+        if (target == null) return new MonitorResult(wrote && !onlyActive ? Read() : current, errors);
 
         // Acer fan profiles can reset the APU limits. Recheck them after changing the profile.
         if (target.Fan is int fan && (force || current.Fan != fan))
         {
             Set(T("Вентиляторы", "Fans"), () => acer.SetFanProfile(fan == 5));
-            if (wrote && apu != null)
+            if (wrote && apu != null && target.HasApuLimits)
                 current = current with { Apu = TryRead(apu.ReadLimits) };
         }
         if (target.Battery is bool battery && (force || current.Battery != battery))
@@ -108,18 +110,19 @@ internal static class SettingsMonitor
                     Set(name, () => apu.Set(limit, value));
             }
             ApplyLimit(ApuLimit.Temperature, T("Температура APU", "APU temperature"), target.Temperature);
-            ApplyLimit(ApuLimit.Stapm, "STAPM", target.Stapm);
-            ApplyLimit(ApuLimit.Spl, "SPL", target.Spl);
-            ApplyLimit(ApuLimit.Fpl, "FPL", target.Fpl);
+            ApplyLimit(ApuLimit.Spl, T("Длительный лимит", "Sustained power limit"), target.Spl);
+            ApplyLimit(ApuLimit.Fpl, T("Кратковременный лимит", "Short-term power limit"), target.Fpl);
         }
         if (nvidia != null)
         {
             if (target.Gpu is int gpu && NeedsWrite(gpu, current.Gpu, 0, force))
                 Set("NVIDIA GPU", () => nvidia.Set(gpu));
+            if (target.Offset is int offset && current.Offset is { } state && (force || offset != state.Value))
+                Set(T("Смещение частоты", "Core clock offset"), () => nvidia.SetOffset(offset));
             if (target.GpuTemperature is int temperature && NeedsWrite(temperature, current.GpuThermal?.Target, 0, force))
                 Set(T("Температура GPU", "GPU temperature"), () => nvidia.SetThermalTarget(temperature));
         }
-        return new MonitorResult(wrote ? Read() : current, errors);
+        return new MonitorResult(wrote && !onlyActive ? Read() : current, errors);
     }
 
     internal static bool NeedsWrite(int target, float? current, float tolerance, bool force) =>

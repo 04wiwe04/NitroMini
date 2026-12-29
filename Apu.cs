@@ -109,13 +109,13 @@ internal sealed class Apu : IDisposable
         ulong[] table = new ulong[9];
         Check(execute(handle, "ioctl_read_pm_table", [], 0, table, (nuint)table.Length, out nuint words), "PM table read");
         if (words < (nuint)table.Length) throw new InvalidDataException("Incomplete Phoenix PM table");
-        // The firmware returns pairs of 32-bit floats. All four requested fields are in the low word.
+        // The firmware returns pairs of 32-bit floats. All three requested fields are in the low word.
         float? Field(int index, int minimum, int maximum)
         {
             float value = BitConverter.UInt32BitsToSingle((uint)table[index]);
             return float.IsFinite(value) && value >= minimum && value <= maximum ? value : null;
         }
-        return new ApuState(Field(8, 1, 120), Field(0, 0, 300), Field(2, 0, 300), Field(1, 0, 300));
+        return new ApuState(Field(8, 1, 120), Field(2, 0, 300), Field(1, 0, 300));
     }
 
     internal const int MinTemperature = 50, MaxTemperature = 100;
@@ -140,7 +140,6 @@ internal sealed class Apu : IDisposable
         var (mp1, rsmu) = limit switch
         {
             ApuLimit.Temperature => (0x19u, 0u),
-            ApuLimit.Stapm => (0x14u, 0x31u),
             ApuLimit.Spl => (0x16u, 0x33u),
             ApuLimit.Fpl => (0x15u, 0x32u),
             _ => throw new ArgumentOutOfRangeException(nameof(limit))
@@ -191,14 +190,13 @@ internal sealed class Apu : IDisposable
     public void Dispose() => handle.Dispose();
 }
 
-internal enum ApuLimit { Temperature, Stapm, Spl, Fpl }
+internal enum ApuLimit { Temperature, Spl, Fpl }
 
-internal readonly record struct ApuState(float? Temperature, float? Stapm, float? Spl, float? Fpl)
+internal readonly record struct ApuState(float? Temperature, float? Spl, float? Fpl)
 {
     public float? Get(ApuLimit limit) => limit switch
     {
         ApuLimit.Temperature => Temperature,
-        ApuLimit.Stapm => Stapm,
         ApuLimit.Spl => Spl,
         ApuLimit.Fpl => Fpl,
         _ => throw new ArgumentOutOfRangeException(nameof(limit))
@@ -207,7 +205,6 @@ internal readonly record struct ApuState(float? Temperature, float? Stapm, float
     public ApuState With(ApuLimit limit, float? value) => limit switch
     {
         ApuLimit.Temperature => this with { Temperature = value },
-        ApuLimit.Stapm => this with { Stapm = value },
         ApuLimit.Spl => this with { Spl = value },
         ApuLimit.Fpl => this with { Fpl = value },
         _ => throw new ArgumentOutOfRangeException(nameof(limit))

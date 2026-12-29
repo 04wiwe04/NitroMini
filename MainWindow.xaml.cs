@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Input;
 using System.Windows.Markup;
@@ -12,7 +13,6 @@ namespace NitroMini;
 
 public partial class MainWindow : Window
 {
-    private enum Override { None, Gpu, GpuTemperature, Keyboard, Temperature, Stapm, Spl, Fpl }
     private Color color = Color.FromRgb(102, 192, 244);
     private LiveSettings live;
     private AppSettings saved = AppSettings.Read();
@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private bool seeding;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer keyboardTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    private sealed record LimitField(CheckBox Check, Override Kind, Func<SettingsProfile, int?> Read,
+    private sealed record LimitField(CheckBox Check, ApuLimit? Apu, Func<SettingsProfile, int?> Read,
         Func<SettingsProfile, int?, SettingsProfile> Write);
 
     private readonly Dictionary<TextBox, LimitField> limitFields;
@@ -37,12 +37,12 @@ public partial class MainWindow : Window
         InitializeComponent();
         limitFields = new()
         {
-            [Temperature] = new(ChangeTemperature, Override.Temperature, p => p.Temperature, (p, v) => p with { Temperature = v }),
-            [Stapm] = new(ChangeStapm, Override.Stapm, p => p.Stapm, (p, v) => p with { Stapm = v }),
-            [Spl] = new(ChangeSpl, Override.Spl, p => p.Spl, (p, v) => p with { Spl = v }),
-            [Fpl] = new(ChangeFpl, Override.Fpl, p => p.Fpl, (p, v) => p with { Fpl = v }),
-            [Gpu] = new(ChangeGpu, Override.Gpu, p => p.Gpu, (p, v) => p with { Gpu = v }),
-            [GpuTemperature] = new(ChangeGpuTemperature, Override.GpuTemperature, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
+            [Temperature] = new(ChangeTemperature, ApuLimit.Temperature, p => p.Temperature, (p, v) => p with { Temperature = v }),
+            [Spl] = new(ChangeSpl, ApuLimit.Spl, p => p.Spl, (p, v) => p with { Spl = v }),
+            [Fpl] = new(ChangeFpl, ApuLimit.Fpl, p => p.Fpl, (p, v) => p with { Fpl = v }),
+            [Gpu] = new(ChangeGpu, null, p => p.Gpu, (p, v) => p with { Gpu = v }),
+            [Offset] = new(ChangeOffset, null, p => p.Offset, (p, v) => p with { Offset = v }),
+            [GpuTemperature] = new(ChangeGpuTemperature, null, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
         };
         foreach (var (input, field) in limitFields)
         {
@@ -97,8 +97,7 @@ public partial class MainWindow : Window
         SeedInputs(saved.Profile);
         Settings.IsEnabled = true;
         timer.Start();
-        if (saved.Profile?.ActiveOverrides() is { IsEmpty: false })
-            pendingPoll = Refresh(maintain: true);
+        if (saved.Profile?.ActiveOverrides() is { IsEmpty: false }) pendingPoll = Refresh(maintain: true);
     }
 
     private void SelectLanguage(object sender, RoutedEventArgs e)
@@ -116,14 +115,14 @@ public partial class MainWindow : Window
         RussianFlag.Tag = English ? null : "Selected";
         ApuCurrent.Text = GpuCurrent.Text = T("Сейчас", "Current");
         ApuTarget.Text = GpuTarget.Text = T("Задать", "Target");
-        ChangeTemperature.Content = T("Предел температуры", "Temperature limit");
-        ChangeStapm.Content = T("STAPM · Постоянный лимит", "STAPM · Sustained power limit");
-        ChangeSpl.Content = T("SPL · Длительный лимит", "SPL · Slow power limit");
-        ChangeFpl.Content = T("FPL · Краткосрочный лимит", "FPL · Fast power limit");
-        ChangeGpu.Content = T("Лимит частоты GPU", "GPU frequency limit");
-        ChangeGpuTemperature.Content = T("Целевая температура GPU", "GPU temperature target");
-        PowerUnit1.Text = PowerUnit2.Text = PowerUnit3.Text = T("Вт", "W");
-        GpuUnit.Text = T("МГц", "MHz");
+        ChangeTemperature.Content = T("Лимит температуры", "Temperature limit");
+        ChangeSpl.Content = T("Длительный лимит", "Sustained power limit");
+        ChangeFpl.Content = T("Кратковременный лимит", "Short-term power limit");
+        ChangeGpu.Content = T("Лимит частоты", "Clock limit");
+        ChangeOffset.Content = T("Смещение частоты", "Core clock offset");
+        ChangeGpuTemperature.Content = T("Целевая температура", "Temperature target");
+        PowerUnit2.Text = PowerUnit3.Text = T("Вт", "W");
+        OffsetUnit.Text = GpuUnit.Text = T("МГц", "MHz");
         BatteryTitle.Text = T("Батарея", "Battery");
         FanTitle.Text = T("Вентиляторы", "Fans");
         Battery.Content = T("Ограничить заряд до 80%", "Limit charging to 80%");
@@ -134,23 +133,16 @@ public partial class MainWindow : Window
         ChangeKeyboard.Content = T("Подсветка клавиатуры", "Keyboard lighting");
         ColorLabel.Text = T("Цвет", "Color");
         BrightnessLabel.Text = T("Яркость", "Brightness");
-        foreach (TextBox input in limitFields.Keys)
+        foreach (var (input, field) in limitFields)
+        {
             input.ToolTip = T("При включённой галочке новое значение применяется по Enter или при выходе из поля.",
                 "When checked, a new value takes effect on Enter or when you leave the field.");
-        foreach (var (element, name) in new (UIElement, string)[]
-        {
-            (Temperature, T("Предел температуры в градусах", "Temperature limit in degrees Celsius")),
-            (Stapm, T("STAPM в ваттах", "STAPM in watts")),
-            (Spl, T("SPL в ваттах", "SPL in watts")),
-            (Fpl, T("FPL в ваттах", "FPL in watts")),
-            (Gpu, T("Лимит NVIDIA в мегагерцах", "NVIDIA limit in megahertz")),
-            (GpuTemperature, T("Целевая температура GPU в градусах", "GPU target temperature in degrees Celsius")),
-            (Battery, T("Ограничение зарядки", "Battery charge limit")),
-            (Fan, T("Профиль вентиляторов", "Fan profile")),
-            (Brightness, T("Яркость", "Brightness"))
-        })
-            System.Windows.Automation.AutomationProperties.SetName(element, name);
-
+            string unit = input == Temperature || input == GpuTemperature ? "°C" : field.Apu.HasValue ? PowerUnit2.Text : GpuUnit.Text;
+            AutomationProperties.SetName(input, $"{field.Check.Content}, {unit}");
+        }
+        AutomationProperties.SetName(Battery, T("Ограничение зарядки", "Battery charge limit"));
+        AutomationProperties.SetName(Fan, T("Профиль вентиляторов", "Fan profile"));
+        AutomationProperties.SetName(Brightness, BrightnessLabel.Text);
         UpdateTrayLabels();
         UpdateReadings();
     }
@@ -165,16 +157,8 @@ public partial class MainWindow : Window
                 $"{Nvidia.MinClock}–{live.GpuMaximum} MHz. Uncheck to remove the limit.")
             : T("Лимит частоты недоступен", "Frequency limit unavailable");
 
-        void EnableLimit(TextBox input, bool supported)
-        {
-            input.IsEnabled = limitFields[input].Check.IsEnabled = supported;
-        }
-        EnableLimit(Temperature, live.Apu.Temperature > 0);
-        EnableLimit(Stapm, live.Apu.Stapm > 0);
-        EnableLimit(Spl, live.Apu.Spl > 0);
-        EnableLimit(Fpl, live.Apu.Fpl > 0);
-        EnableLimit(Gpu, live.ClockAvailable);
-        EnableLimit(GpuTemperature, live.GpuThermal.HasValue);
+        foreach (var (input, field) in limitFields)
+            input.IsEnabled = field.Check.IsEnabled = CurrentLimit(field).HasValue;
         Battery.IsEnabled = !batteryChanging && live.Battery.HasValue;
         bool balanced = live.FanAvailable(1), turbo = live.FanAvailable(5);
         Balanced.IsEnabled = balanced;
@@ -196,7 +180,6 @@ public partial class MainWindow : Window
         };
         if (!batteryChanging) ShowCheckedState(Battery, live.Battery);
         TemperatureNow.Text = Current(live.Apu.Temperature, "°C");
-        StapmNow.Text = Current(live.Apu.Stapm, T("Вт", "W"));
         SplNow.Text = Current(live.Apu.Spl, T("Вт", "W"));
         FplNow.Text = Current(live.Apu.Fpl, T("Вт", "W"));
         GpuNow.Text = Current(DisplayedGpuLimit, T("МГц", "MHz"));
@@ -204,6 +187,9 @@ public partial class MainWindow : Window
             ? T("Максимальная частота по данным драйвера. Ручной лимит снят.",
                 "Maximum clock reported by the driver. No manual limit is applied.")
             : null;
+        OffsetNow.Text = Current(live.Offset?.Value, T("МГц", "MHz"));
+        Offset.ToolTip = live.Offset is { } range ? $"{range.Minimum}…{range.Maximum} {OffsetUnit.Text}" :
+            T("Смещение недоступно", "Offset unavailable");
         GpuTemperatureNow.Text = Current(live.GpuThermal?.Target, "°C");
         GpuTemperature.ToolTip = live.GpuThermal is { } thermal
             ? T($"{thermal.Minimum}–{thermal.Maximum} °C. Штатная цель: {thermal.Default} °C.",
@@ -223,8 +209,7 @@ public partial class MainWindow : Window
     private static string Current(float? value, string unit)
     {
         if (!value.HasValue) return T("Нет данных", "Unavailable");
-        string number = value.Value.ToString("0.#", Culture);
-        return $"{number} {unit}";
+        return $"{value.Value.ToString("0.#", Culture)} {unit}";
     }
 
     private static string CurrentLabel(string value) => T($"Сейчас: {value}", $"Current: {value}");
@@ -242,12 +227,13 @@ public partial class MainWindow : Window
             {
                 // Firmware power overrides are volatile. This read precedes restoring the saved profile.
                 var previous = original.Apu;
-                foreach (var limit in Enum.GetValues<ApuLimit>())
+                foreach (var field in limitFields.Values)
                 {
-                    if (profile.Overrides(limit) && live.Apu.Get(limit) is float value && value > 0)
+                    if (field.Apu is { } limit && field.Read(profile).HasValue && CurrentLimit(field) is float value)
                         previous = previous.With(limit, value);
                 }
                 original = original with { Apu = previous };
+                if (profile.Offset.HasValue && live.Offset is { } offset) original = original with { Offset = offset.Value };
             }
             SaveSettings(saved with { BootId = bootId, Original = original });
         }
@@ -287,6 +273,14 @@ public partial class MainWindow : Window
         }
     }
 
+    private float? CurrentLimit(LimitField field)
+    {
+        if (field.Apu is { } limit) return live.Apu.Get(limit) is > 0 and float value ? value : null;
+        if (field.Check == ChangeOffset) return live.Offset?.Value;
+        if (field.Check == ChangeGpuTemperature) return live.GpuThermal?.Target;
+        return live.ClockAvailable ? DisplayedGpuLimit : null;
+    }
+
     private void SeedInputs(SettingsProfile? profile)
     {
         seeding = true;
@@ -295,14 +289,7 @@ public partial class MainWindow : Window
             foreach (var (input, field) in limitFields)
             {
                 int? value = field.Read(profile ?? SettingsProfile.Empty);
-                float? current = field.Kind switch
-                {
-                    Override.Gpu => DisplayedGpuLimit,
-                    Override.GpuTemperature => live.GpuThermal?.Target,
-                    _ when ToApuLimit(field.Kind) is { } limit => live.Apu.Get(limit),
-                    _ => throw new InvalidOperationException()
-                };
-                input.Text = (value ?? current)?.ToString("0", CultureInfo.InvariantCulture) ?? "";
+                input.Text = (value ?? CurrentLimit(field))?.ToString("0", CultureInfo.InvariantCulture) ?? "";
                 field.Check.IsChecked = value.HasValue;
             }
             Battery.IsChecked = live.Battery;
@@ -354,15 +341,6 @@ public partial class MainWindow : Window
         Swatch.Background = new SolidColorBrush(color);
     }
 
-    private static int? ReadLimit(CheckBox check, TextBox input, string name, int min, int max)
-    {
-        if (check.IsChecked != true) return null;
-        if (int.TryParse(input.Text, out int value) && value >= min && value <= max)
-            return value;
-        throw new FormatException(T($"{name} · введи целое число от {min} до {max}.",
-            $"{name} · Enter a whole number from {min} to {max}."));
-    }
-
     private void ShowError(string message) => MessageBox.Show(this, message, "Nitro Mini", MessageBoxButton.OK, MessageBoxImage.Warning);
 
     private void CommitLimit(TextBox input, bool toggled = false, bool reportErrors = false)
@@ -372,45 +350,44 @@ public partial class MainWindow : Window
         var check = field.Check;
         if (!toggled && check.IsChecked != true) return;
 
-        var (name, min, max) = field.Kind switch
+        var (min, max) = field.Apu switch
         {
-            Override.Temperature => (T("Температура APU", "APU temperature"), Apu.MinTemperature, Apu.MaxTemperature),
-            Override.GpuTemperature => (T("Температура GPU", "GPU temperature"),
-                live.GpuThermal?.Minimum ?? 1, live.GpuThermal?.Maximum ?? 120),
-            Override.Gpu => ("NVIDIA GPU", Nvidia.MinClock, live.GpuMaximum.GetValueOrDefault()),
-            _ => (field.Kind.ToString().ToUpperInvariant(), Apu.MinWatts, Apu.MaxWatts)
+            ApuLimit.Temperature => (Apu.MinTemperature, Apu.MaxTemperature),
+            _ when input == GpuTemperature => (live.GpuThermal!.Value.Minimum, live.GpuThermal.Value.Maximum),
+            _ when input == Offset => (live.Offset!.Value.Minimum, live.Offset.Value.Maximum),
+            _ when input == Gpu => (Nvidia.MinClock, live.GpuMaximum.GetValueOrDefault()),
+            _ => (Apu.MinWatts, Apu.MaxWatts)
         };
         int? previous = field.Read(saved.Profile ?? SettingsProfile.Empty);
-        int? desired;
-        try
+        int? desired = null;
+        if (check.IsChecked == true)
         {
-            desired = ReadLimit(check, input, name, min, max);
-        }
-        catch (FormatException ex)
-        {
-            if (toggled) ShowCheckedState(check, previous.HasValue);
-            if (!toggled && !reportErrors) input.Text = previous?.ToString(CultureInfo.InvariantCulture) ?? "";
-            if (toggled || reportErrors)
+            if (int.TryParse(input.Text, out int value) && value >= min && value <= max) desired = value;
+            else
             {
-                ShowError(ex.Message);
-                input.Focus();
-                input.SelectAll();
+                if (toggled) ShowCheckedState(check, previous.HasValue);
+                if (!toggled && !reportErrors) input.Text = previous?.ToString(CultureInfo.InvariantCulture) ?? "";
+                else
+                {
+                    ShowError(T($"{check.Content} · введи целое число от {min} до {max}.",
+                        $"{check.Content} · Enter a whole number from {min} to {max}."));
+                    input.Focus();
+                    input.SelectAll();
+                }
+                return;
             }
-            return;
         }
-
         if (!toggled && desired == previous) return;
         QueueChange(profile => field.Write(profile, desired), desired.HasValue, success =>
         {
             if (!success && check.IsChecked == desired.HasValue)
                 ShowCheckedState(check, field.Read(saved.Profile ?? SettingsProfile.Empty).HasValue);
-        }, field.Kind);
+        }, field);
     }
 
     private void Battery_Toggled(object sender, RoutedEventArgs e)
     {
-        if (!loaded || seeding || closing || !Settings.IsEnabled) return;
-        if (!Battery.IsEnabled) return;
+        if (!loaded || seeding || closing || !Settings.IsEnabled || !Battery.IsEnabled) return;
         bool enable = Battery.IsChecked == true;
         batteryChanging = true;
         Battery.IsEnabled = false;
@@ -463,6 +440,6 @@ public partial class MainWindow : Window
         {
             if (!success && ChangeKeyboard.IsChecked == enabled)
                 ShowCheckedState(ChangeKeyboard, saved.Profile?.Color != null);
-        }, Override.Keyboard);
+        });
     }
 }

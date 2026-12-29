@@ -58,19 +58,19 @@ internal sealed class AcerWmi : IDisposable
     public FanProfiles ReadProfiles()
     {
         RequireMethod(gaming ??= Open("AcerGamingFunction"), "SetGamingMiscSetting");
-        ulong supported = GamingReply("GetGamingMiscSetting", 0x0Au);
-        CheckStatus(supported & 0xFF, "Acer");
-        return DecodeProfiles(supported >> 8, OnAcPower());
+        return DecodeProfiles(ReadMisc(0x0A), OnAcPower());
     }
 
     internal static FanProfiles DecodeProfiles(ulong mask, bool onAc) =>
         (FanProfiles)mask & (onAc ? FanProfiles.Balanced | FanProfiles.Turbo : FanProfiles.Balanced);
 
-    public int ReadFanProfile()
+    public int ReadFanProfile() => (int)(ReadMisc(0x0B) & 0xFF);
+
+    private ulong ReadMisc(uint selector)
     {
-        ulong answer = GamingReply("GetGamingMiscSetting", 0x0Bu);
+        ulong answer = GamingReply("GetGamingMiscSetting", selector);
         CheckStatus(answer & 0xFF, "Acer");
-        return (int)((answer >> 8) & 0xFF);
+        return answer >> 8;
     }
 
     public void SetFanProfile(bool turbo)

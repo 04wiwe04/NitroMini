@@ -1,12 +1,20 @@
 using System.Runtime.InteropServices;
 using NvAPIWrapper.GPU;
 using NvAPIWrapper.Native;
+using NvAPIWrapper.Native.GPU;
 using NvAPIWrapper.Native.GPU.Structures;
 using static NitroMini.UiLanguage;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace NitroMini;
 
 internal readonly record struct GpuThermalState(int Target, int Minimum, int Maximum, int Default);
+
+internal readonly record struct ClockOffset(int Value, int Minimum, int Maximum)
+{
+    public bool Supports(int value) => value >= Minimum && value <= Maximum;
+}
 
 internal sealed class Nvidia : IDisposable
 {
@@ -62,6 +70,35 @@ internal sealed class Nvidia : IDisposable
         Validate(frequency == 0 ? Native.Reset(device) : Native.Set(device, 0, (uint)frequency));
     }
 
+    private const PerformanceStateId Boost = PerformanceStateId.P0_3DPerformance;
+
+    public ClockOffset ReadOffset()
+    {
+        var clock = GPUApi.GetPerformanceStates20(physicalGpu.Handle).Clocks[Boost]
+            .Single(c => c.DomainId == PublicClockDomain.Graphics);
+        var delta = clock.FrequencyDeltaInkHz;
+        var range = delta.DeltaRange;
+        var offset = new ClockOffset(delta.DeltaValue / 1000, range.Minimum / 1000, range.Maximum / 1000);
+        if (!clock.IsEditable || range.Minimum > 0 || range.Maximum < 0 || offset.Minimum == offset.Maximum ||
+            delta.DeltaValue % 1000 != 0 || !offset.Supports(offset.Value))
+            throw new NotSupportedException(T("Смещение недоступно", "Offset unavailable"));
+        return offset;
+    }
+
+    public void SetOffset(int value)
+    {
+        var state = ReadOffset();
+        if (!state.Supports(value)) throw new ArgumentOutOfRangeException(nameof(value));
+        if (state.Value == value) return;
+        // Submit only the graphics domain. Leave memory and voltage untouched.
+        var core = new PerformanceStates20ClockEntryV1(PublicClockDomain.Graphics,
+            new PerformanceStates20ParameterDelta(checked(value * 1000)));
+        var p0 = new PerformanceStates20InfoV1.PerformanceState20(Boost, [core], []);
+        GPUApi.SetPerformanceStates20(physicalGpu.Handle, new PerformanceStates20InfoV1([p0], 1, 0));
+        if (ReadOffset().Value != value)
+            throw new InvalidOperationException(T("Драйвер не подтвердил смещение.", "The driver did not confirm the offset."));
+    }
+
     public GpuThermalState ReadThermalTarget() => ReadThermalPolicy().State;
 
     public void SetThermalTarget(int temperature)
@@ -113,31 +150,22 @@ internal sealed class Nvidia : IDisposable
     private static class Native
     {
         private const string Dll = "nvml.dll";
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlInit_v2", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Init();
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlShutdown", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Shutdown();
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceGetCount_v2", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Count(out uint count);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceGetHandleByIndex_v2", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Handle(uint index, out IntPtr device);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceGetName", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Name(IntPtr device, [Out] byte[] name, uint size);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceGetMaxClockInfo", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int MaxClock(IntPtr device, uint clockType, out uint clock);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceSetGpuLockedClocks", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Set(IntPtr device, uint minimum, uint maximum);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlDeviceResetGpuLockedClocks", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Reset(IntPtr device);
-        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         [DllImport(Dll, EntryPoint = "nvmlErrorString", CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr Error(int status);
     }
