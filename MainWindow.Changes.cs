@@ -29,16 +29,6 @@ public partial class MainWindow
             {
                 if (field?.Check == ChangeCpuClock && !active)
                     original = original with { Clock = await Task.Run(ProcessorClock.Read) };
-                if (field?.Check == ChangeGpuPower && !active)
-                {
-                    var baseline = await Task.Run(() =>
-                    {
-                        using var gpu = new Nvidia();
-                        return gpu.ReadPower().Milliwatts;
-                    });
-                    if (baseline == null) throw new InvalidOperationException(T("Лимит GPU недоступен", "GPU power limit unavailable"));
-                    original = original with { GpuMilliwatts = baseline };
-                }
                 if ((field?.Check == ChangeCpuPower && before.CpuPower == null) ||
                     (field?.Check == ChangeTemperature && !active))
                 {
@@ -74,12 +64,6 @@ public partial class MainWindow
             {
                 if (original.Clock == null || !await Refresh(restore: RestorePoints.Empty with { Clock = original.Clock })) return;
                 original = original with { Clock = null };
-            }
-            else if (field?.Check == ChangeGpuPower && active)
-            {
-                if (original.GpuMilliwatts == null ||
-                    !await Refresh(restore: RestorePoints.Empty with { GpuMilliwatts = original.GpuMilliwatts })) return;
-                original = original with { GpuMilliwatts = null };
             }
             else if (field?.Check == ChangeCpuPower && active)
             {

@@ -16,11 +16,6 @@ internal readonly record struct ClockOffset(int Value, int Minimum, int Maximum)
     public bool Supports(int value) => value >= Minimum && value <= Maximum;
 }
 
-internal readonly record struct GpuPowerState(int? Milliwatts, int Minimum, int Maximum, int? Ceiling)
-{
-    internal bool Supports(int watts) => Milliwatts.HasValue && watts >= Minimum && watts <= Maximum;
-}
-
 internal sealed class Nvidia : IDisposable
 {
     internal const int MinClock = 400, MaxClock = 4000;
@@ -57,28 +52,6 @@ internal sealed class Nvidia : IDisposable
         name.Trim() is "NVIDIA GeForce RTX 4070 Laptop GPU" or "GeForce RTX 4070 Laptop GPU";
 
     public int? Maximum { get; }
-
-    public GpuPowerState ReadPower()
-    {
-        // Dynamic Boost can change the enforced ceiling independently of the requested limit.
-        int? ceiling = Native.Ceiling(device, out uint actual) == 0 && actual is > 0 and <= 140000 ? (int)actual : null;
-        if (Native.Bounds(device, out uint min, out uint max) != 0 || min == 0 || min > max || max > 140000 ||
-            Native.Power(device, out uint value) != 0 || value < min || value > max)
-            return new(null, 0, 0, ceiling);
-        return new((int)value, (int)((min + 999) / 1000), (int)(max / 1000), ceiling);
-    }
-
-    public void SetPower(int milliwatts)
-    {
-        var before = ReadPower();
-        if (before.Milliwatts is not int previous || milliwatts is <= 0 or > 140000 ||
-            Native.Bounds(device, out uint min, out uint max) != 0 || milliwatts < min || milliwatts > max)
-            throw new InvalidOperationException(T("Лимит GPU недоступен", "GPU power limit unavailable"));
-        Validate(Native.SetPower(device, (uint)milliwatts));
-        if (ReadPower().Milliwatts == milliwatts) return;
-        Validate(Native.SetPower(device, (uint)previous));
-        throw new InvalidOperationException(T("Драйвер не подтвердил лимит GPU", "Driver did not confirm the GPU power limit"));
-    }
 
     public int? ReadLimit()
     {
@@ -193,14 +166,6 @@ internal sealed class Nvidia : IDisposable
         internal static extern int Set(IntPtr device, uint minimum, uint maximum);
         [DllImport(Dll, EntryPoint = "nvmlDeviceResetGpuLockedClocks", CallingConvention = CallingConvention.Cdecl)]
         internal static extern int Reset(IntPtr device);
-        [DllImport(Dll, EntryPoint = "nvmlDeviceGetPowerManagementLimitConstraints", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int Bounds(IntPtr device, out uint minimum, out uint maximum);
-        [DllImport(Dll, EntryPoint = "nvmlDeviceGetPowerManagementLimit", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int Power(IntPtr device, out uint value);
-        [DllImport(Dll, EntryPoint = "nvmlDeviceGetEnforcedPowerLimit", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int Ceiling(IntPtr device, out uint value);
-        [DllImport(Dll, EntryPoint = "nvmlDeviceSetPowerManagementLimit", CallingConvention = CallingConvention.Cdecl)]
-        internal static extern int SetPower(IntPtr device, uint value);
         [DllImport(Dll, EntryPoint = "nvmlErrorString", CallingConvention = CallingConvention.Cdecl)]
         internal static extern IntPtr Error(int status);
     }

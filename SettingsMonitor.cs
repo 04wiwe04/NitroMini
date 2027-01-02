@@ -5,7 +5,7 @@ namespace NitroMini;
 
 internal readonly record struct LiveSettings(ApuState Apu, int? Gpu, int? GpuMaximum,
     int? Fan, bool? Battery, KeyboardState? Keyboard, GpuThermalState? GpuThermal, FanProfiles Profiles, ClockOffset? Offset,
-    ProcessorClock? Clock, GpuPowerState Power)
+    ProcessorClock? Clock)
 {
     internal bool FanAvailable(int mode) => Fan.HasValue && mode switch
     {
@@ -21,7 +21,6 @@ internal readonly record struct LiveSettings(ApuState Apu, int? Gpu, int? GpuMax
             ? p.CpuClock : null,
         CpuPower = Apu.CanRestorePower && p.CpuPower is >= NitroMini.Apu.MinWatts and <= NitroMini.Apu.MaxWatts
             ? p.CpuPower : null,
-        GpuPower = p.GpuPower is int watts && Power.Supports(watts) ? watts : null,
         Temperature = Apu.Temperature > 0 ? p.Temperature : null,
         Spl = Apu.Spl > 0 ? p.Spl : null,
         Fpl = Apu.Fpl > 0 ? p.Fpl : null,
@@ -48,14 +47,13 @@ internal static class SettingsMonitor
         bool readKeyboard = !onlyActive || target?.Color != null;
         bool readFan = !onlyActive || target?.Fan != null;
         bool readOffset = !onlyActive || target?.Offset != null;
-        bool readPower = !onlyActive || target?.GpuPower != null;
         bool readClock = !onlyActive || target?.Gpu != null;
         bool readThermal = !onlyActive || target?.GpuTemperature != null;
         // A failed restore must report the original PawnIO error to the user.
         bool readApu = !onlyActive || target?.HasApuLimits == true;
         using var apu = restore is { Apu: var baseline } && baseline != default
             ? new Apu() : readApu ? TryRead(() => new Apu()) : null;
-        using var nvidia = readPower || readClock || readThermal || readOffset ? TryRead(() => new Nvidia()) : null;
+        using var nvidia = readClock || readThermal || readOffset ? TryRead(() => new Nvidia()) : null;
 
         LiveSettings Read() => new(
             apu == null ? default : TryRead(apu.ReadLimits),
@@ -67,8 +65,7 @@ internal static class SettingsMonitor
             readThermal && nvidia != null ? TryRead<GpuThermalState?>(() => nvidia.ReadThermalTarget()) : null,
             readFan ? TryRead(acer.ReadProfiles) : FanProfiles.None,
             readOffset && nvidia != null ? TryRead<ClockOffset?>(() => nvidia.ReadOffset()) : null,
-            !onlyActive || target?.CpuClock != null ? TryRead<ProcessorClock?>(() => ProcessorClock.Read()) : null,
-            readPower && nvidia != null ? TryRead(nvidia.ReadPower) : default);
+            !onlyActive || target?.CpuClock != null ? TryRead<ProcessorClock?>(() => ProcessorClock.Read()) : null);
 
         var current = Read();
         List<string> errors = [];
@@ -110,11 +107,6 @@ internal static class SettingsMonitor
                 }
             }
         }
-        if (restore?.GpuMilliwatts is int mw)
-        {
-            if (nvidia == null) errors.Add(unavailable);
-            else Set("GPU", () => nvidia.SetPower(mw));
-        }
         if (restore?.Keyboard is { } restoreKeyboard)
         {
             if (!current.Keyboard.HasValue) errors.Add(unavailable);
@@ -153,10 +145,6 @@ internal static class SettingsMonitor
         }
         if (nvidia != null)
         {
-            if (target.GpuPower.HasValue && original?.GpuMilliwatts == null) errors.Add(unavailable);
-            else if (target.GpuPower is int powerWatts &&
-                current.Power.Milliwatts != powerWatts * 1000)
-                Set("GPU", () => nvidia.SetPower(powerWatts * 1000));
             if (target.Gpu is int gpu && NeedsWrite(gpu, current.Gpu, 0, force))
                 Set("NVIDIA GPU", () => nvidia.Set(gpu));
             if (target.Offset is int offset && current.Offset is { } offsetState && (force || offset != offsetState.Value))

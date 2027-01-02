@@ -1,4 +1,4 @@
-<Window x:Class="NitroMini.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Nitro Mini" Icon="NitroMini.ico" Width="608" Height="741" MinWidth="550" MinHeight="480" WindowStartupLocation="CenterScreen" Background="#131C27" Foreground="#E8EEF4" ThemeMode="Dark" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
+<Window x:Class="NitroMini.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Nitro Mini" Icon="NitroMini.ico" Width="608" Height="708" MinWidth="550" MinHeight="480" WindowStartupLocation="CenterScreen" Background="#131C27" Foreground="#E8EEF4" ThemeMode="Dark" FontFamily="Segoe UI" FontSize="14" UseLayoutRounding="True">
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -131,12 +131,6 @@
                             <TextBox x:Name="Offset" MaxLength="5" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
                             <TextBlock x:Name="OffsetNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
                             <CheckBox x:Name="ChangeOffset" />
-                        </DockPanel>
-                        <DockPanel>
-                            <TextBlock x:Name="GpuPowerUnit" DockPanel.Dock="Right" Text="Вт" Style="{StaticResource Unit}" />
-                            <TextBox x:Name="GpuPower" DockPanel.Dock="Right" Style="{StaticResource Limit}" />
-                            <TextBlock x:Name="GpuPowerNow" DockPanel.Dock="Right" Style="{StaticResource Current}" />
-                            <CheckBox x:Name="ChangeGpuPower" />
                         </DockPanel>
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Right" Text="°C" Style="{StaticResource Unit}" />

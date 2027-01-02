@@ -41,7 +41,6 @@ public partial class MainWindow : Window
             [CpuClock] = new(ChangeCpuClock, p => p.CpuClock, (p, v) => p with { CpuClock = v }),
             [CpuPower] = new(ChangeCpuPower, p => p.CpuPower ?? p.Spl ?? p.Fpl,
                 (p, v) => p with { CpuPower = v, Spl = null, Fpl = null }),
-            [GpuPower] = new(ChangeGpuPower, p => p.GpuPower, (p, v) => p with { GpuPower = v }),
             [Gpu] = new(ChangeGpu, p => p.Gpu, (p, v) => p with { Gpu = v }),
             [Offset] = new(ChangeOffset, p => p.Offset, (p, v) => p with { Offset = v }),
             [GpuTemperature] = new(ChangeGpuTemperature, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
@@ -118,10 +117,10 @@ public partial class MainWindow : Window
         ApuCurrent.Text = GpuCurrent.Text = T("Сейчас", "Current");
         ApuTarget.Text = GpuTarget.Text = T("Задать", "Target");
         ChangeTemperature.Content = ChangeGpuTemperature.Content = T("Лимит температуры", "Temperature limit");
-        ChangeCpuPower.Content = ChangeGpuPower.Content = T("Лимит мощности", "Power limit");
+        ChangeCpuPower.Content = T("Лимит мощности", "Power limit");
         ChangeCpuClock.Content = ChangeGpu.Content = T("Лимит частоты", "Clock limit");
         ChangeOffset.Content = T("Смещение частоты", "Core clock offset");
-        CpuPowerUnit.Text = GpuPowerUnit.Text = T("Вт", "W");
+        CpuPowerUnit.Text = T("Вт", "W");
         CpuClockUnit.Text = OffsetUnit.Text = GpuUnit.Text = T("МГц", "MHz");
         BatteryTitle.Text = T("Батарея", "Battery");
         FanTitle.Text = T("Вентиляторы", "Fans");
@@ -137,7 +136,7 @@ public partial class MainWindow : Window
         {
             input.ToolTip = T("При включённой галочке новое значение применяется по Enter или при выходе из поля.",
                 "When checked, a new value takes effect on Enter or when you leave the field.");
-            string unit = input == Temperature || input == GpuTemperature ? "°C" : input == CpuPower || input == GpuPower ? CpuPowerUnit.Text : GpuUnit.Text;
+            string unit = input == Temperature || input == GpuTemperature ? "°C" : input == CpuPower ? CpuPowerUnit.Text : GpuUnit.Text;
             AutomationProperties.SetName(input, $"{field.Check.Content}, {unit}");
         }
         AutomationProperties.SetName(Battery, T("Ограничение зарядки", "Battery charge limit"));
@@ -194,14 +193,6 @@ public partial class MainWindow : Window
         if (saved.Profile is { CpuPower: null } legacy && (legacy.Spl != null || legacy.Fpl != null))
             CpuPower.ToolTip += T("\nСтарые лимиты сохранены. Enter объединит все три.",
                 "\nLegacy limits retained. Press Enter to combine all three.");
-        var power = live.Power;
-        GpuPowerNow.Text = Current((power.Milliwatts ?? power.Ceiling) / 1000f, GpuPowerUnit.Text);
-        GpuPower.ToolTip = ChangeGpuPower.ToolTip = GpuPowerNow.ToolTip = power.Milliwatts.HasValue
-            ? $"{power.Minimum}–{power.Maximum} {GpuPowerUnit.Text}"
-            : T("Драйвер не сообщает ручной лимит. Показан доступный потолок мощности.",
-                "The driver does not report a manual limit. Showing the available power ceiling.");
-        ToolTipService.SetShowOnDisabled(GpuPower, true);
-        ToolTipService.SetShowOnDisabled(ChangeGpuPower, true);
         GpuNow.Text = Current(DisplayedGpuLimit, T("МГц", "MHz"));
         GpuNow.ToolTip = live.Gpu == 0 && live.GpuMaximum.HasValue
             ? T("Максимальная частота по данным драйвера. Ручной лимит снят.",
@@ -251,7 +242,6 @@ public partial class MainWindow : Window
                 if (profile.CpuPower.HasValue || profile.Spl.HasValue) previous = previous with { Spl = live.Apu.Spl };
                 if (profile.CpuPower.HasValue || profile.Fpl.HasValue) previous = previous with { Fpl = live.Apu.Fpl };
                 if (profile.CpuPower.HasValue) previous = previous with { Stapm = live.Apu.Stapm };
-                if (profile.GpuPower.HasValue) original = original with { GpuMilliwatts = live.Power.Milliwatts };
                 original = original with { Apu = previous };
                 if (profile.Offset.HasValue && live.Offset is { } offset) original = original with { Offset = offset.Value };
             }
@@ -270,21 +260,15 @@ public partial class MainWindow : Window
         try
         {
             SettingsProfile? target = manual ?? (maintain ? saved.Profile?.ActiveOverrides() : null);
-            // A driver may have been unavailable at boot. Capture its limits before the first write.
-            if (maintain && target != null && saved.Original is { } original)
+            // PawnIO may have been unavailable at boot.
+            if (maintain && target?.CpuPower != null && saved.Original is { } original && !original.Apu.CanRestorePower)
             {
-                if (target.GpuPower.HasValue && original.GpuMilliwatts == null)
+                if (live.Apu.CanRestorePower)
                 {
-                    if (live.Power.Milliwatts is int mw) original = original with { GpuMilliwatts = mw };
-                    else onlyBackground = false;
+                    var baseline = live.Apu with { Temperature = original.Apu.Temperature };
+                    if (!SaveSettings(saved with { Original = original with { Apu = baseline } })) return false;
                 }
-                if (target.CpuPower.HasValue && !original.Apu.CanRestorePower)
-                {
-                    if (live.Apu.CanRestorePower)
-                        original = original with { Apu = live.Apu with { Temperature = original.Apu.Temperature } };
-                    else onlyBackground = false;
-                }
-                if (original != saved.Original && !SaveSettings(saved with { Original = original })) return false;
+                else onlyBackground = false;
             }
             var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, onlyBackground, saved.Original, restore));
             if (!onlyBackground) live = result.State;
@@ -315,7 +299,6 @@ public partial class MainWindow : Window
         if (field.Check == ChangeCpuClock) return live.Clock?.MHz == 0 ? ProcessorClock.Maximum : live.Clock?.MHz;
         if (field.Check == ChangeCpuPower)
             return live.Apu.CanRestorePower ? live.Apu.Spl : null;
-        if (field.Check == ChangeGpuPower) return live.Power.Milliwatts / 1000f;
         if (field.Check == ChangeOffset) return live.Offset?.Value;
         if (field.Check == ChangeGpuTemperature) return live.GpuThermal?.Target;
         return live.ClockAvailable ? DisplayedGpuLimit : null;
@@ -395,7 +378,6 @@ public partial class MainWindow : Window
             _ when input == Temperature => (Apu.MinTemperature, Apu.MaxTemperature),
             _ when input == GpuTemperature => (live.GpuThermal!.Value.Minimum, live.GpuThermal.Value.Maximum),
             _ when input == CpuClock => (ProcessorClock.Minimum, ProcessorClock.Maximum),
-            _ when input == GpuPower => (live.Power.Minimum, live.Power.Maximum),
             _ when input == Offset => (live.Offset!.Value.Minimum, live.Offset.Value.Maximum),
             _ when input == Gpu => (Nvidia.MinClock, live.GpuMaximum.GetValueOrDefault()),
             _ => (Apu.MinWatts, Apu.MaxWatts)
