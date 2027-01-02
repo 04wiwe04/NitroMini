@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private bool seeding;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(10) };
     private readonly DispatcherTimer keyboardTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
-    private sealed record LimitField(CheckBox Check, ApuLimit? Apu, Func<SettingsProfile, int?> Read,
+    private sealed record LimitField(CheckBox Check, Func<SettingsProfile, int?> Read,
         Func<SettingsProfile, int?, SettingsProfile> Write);
 
     private readonly Dictionary<TextBox, LimitField> limitFields;
@@ -37,12 +37,14 @@ public partial class MainWindow : Window
         InitializeComponent();
         limitFields = new()
         {
-            [Temperature] = new(ChangeTemperature, ApuLimit.Temperature, p => p.Temperature, (p, v) => p with { Temperature = v }),
-            [Spl] = new(ChangeSpl, ApuLimit.Spl, p => p.Spl, (p, v) => p with { Spl = v }),
-            [Fpl] = new(ChangeFpl, ApuLimit.Fpl, p => p.Fpl, (p, v) => p with { Fpl = v }),
-            [Gpu] = new(ChangeGpu, null, p => p.Gpu, (p, v) => p with { Gpu = v }),
-            [Offset] = new(ChangeOffset, null, p => p.Offset, (p, v) => p with { Offset = v }),
-            [GpuTemperature] = new(ChangeGpuTemperature, null, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
+            [Temperature] = new(ChangeTemperature, p => p.Temperature, (p, v) => p with { Temperature = v }),
+            [CpuClock] = new(ChangeCpuClock, p => p.CpuClock, (p, v) => p with { CpuClock = v }),
+            [CpuPower] = new(ChangeCpuPower, p => p.CpuPower ?? p.Spl ?? p.Fpl,
+                (p, v) => p with { CpuPower = v, Spl = null, Fpl = null }),
+            [GpuPower] = new(ChangeGpuPower, p => p.GpuPower, (p, v) => p with { GpuPower = v }),
+            [Gpu] = new(ChangeGpu, p => p.Gpu, (p, v) => p with { Gpu = v }),
+            [Offset] = new(ChangeOffset, p => p.Offset, (p, v) => p with { Offset = v }),
+            [GpuTemperature] = new(ChangeGpuTemperature, p => p.GpuTemperature, (p, v) => p with { GpuTemperature = v })
         };
         foreach (var (input, field) in limitFields)
         {
@@ -115,14 +117,12 @@ public partial class MainWindow : Window
         RussianFlag.Tag = English ? null : "Selected";
         ApuCurrent.Text = GpuCurrent.Text = T("Сейчас", "Current");
         ApuTarget.Text = GpuTarget.Text = T("Задать", "Target");
-        ChangeTemperature.Content = T("Лимит температуры", "Temperature limit");
-        ChangeSpl.Content = T("Длительный лимит", "Sustained power limit");
-        ChangeFpl.Content = T("Кратковременный лимит", "Short-term power limit");
-        ChangeGpu.Content = T("Лимит частоты", "Clock limit");
+        ChangeTemperature.Content = ChangeGpuTemperature.Content = T("Лимит температуры", "Temperature limit");
+        ChangeCpuPower.Content = ChangeGpuPower.Content = T("Лимит мощности", "Power limit");
+        ChangeCpuClock.Content = ChangeGpu.Content = T("Лимит частоты", "Clock limit");
         ChangeOffset.Content = T("Смещение частоты", "Core clock offset");
-        ChangeGpuTemperature.Content = T("Целевая температура", "Temperature target");
-        PowerUnit2.Text = PowerUnit3.Text = T("Вт", "W");
-        OffsetUnit.Text = GpuUnit.Text = T("МГц", "MHz");
+        CpuPowerUnit.Text = GpuPowerUnit.Text = T("Вт", "W");
+        CpuClockUnit.Text = OffsetUnit.Text = GpuUnit.Text = T("МГц", "MHz");
         BatteryTitle.Text = T("Батарея", "Battery");
         FanTitle.Text = T("Вентиляторы", "Fans");
         Battery.Content = T("Ограничить заряд до 80%", "Limit charging to 80%");
@@ -137,7 +137,7 @@ public partial class MainWindow : Window
         {
             input.ToolTip = T("При включённой галочке новое значение применяется по Enter или при выходе из поля.",
                 "When checked, a new value takes effect on Enter or when you leave the field.");
-            string unit = input == Temperature || input == GpuTemperature ? "°C" : field.Apu.HasValue ? PowerUnit2.Text : GpuUnit.Text;
+            string unit = input == Temperature || input == GpuTemperature ? "°C" : input == CpuPower || input == GpuPower ? CpuPowerUnit.Text : GpuUnit.Text;
             AutomationProperties.SetName(input, $"{field.Check.Content}, {unit}");
         }
         AutomationProperties.SetName(Battery, T("Ограничение зарядки", "Battery charge limit"));
@@ -180,8 +180,28 @@ public partial class MainWindow : Window
         };
         if (!batteryChanging) ShowCheckedState(Battery, live.Battery);
         TemperatureNow.Text = Current(live.Apu.Temperature, "°C");
-        SplNow.Text = Current(live.Apu.Spl, T("Вт", "W"));
-        FplNow.Text = Current(live.Apu.Fpl, T("Вт", "W"));
+        CpuClockNow.Text = live.Clock?.MHz == 0 ? T("Без лимита", "Unlimited") : Current(live.Clock?.MHz, CpuClockUnit.Text);
+        CpuClock.ToolTip = T("400–5100 МГц. Только от сети, в текущей схеме питания.",
+            "400–5100 MHz. AC power only, in the active power plan.");
+        if (saved.Profile?.CpuClock != null && saved.Original?.Clock?.Scheme != live.Clock?.Scheme)
+            CpuClock.ToolTip = ChangeCpuClock.ToolTip = T("Лимит приостановлен. Вернитесь к исходной схеме питания.",
+                "Limit paused. Switch back to the original power plan.");
+        else ChangeCpuClock.ToolTip = CpuClock.ToolTip;
+        var apu = live.Apu;
+        CpuPowerNow.Text = apu.CanRestorePower && (apu.Spl != apu.Fpl || apu.Spl != apu.Stapm)
+            ? T("Разные", "Mixed") : Current(apu.Spl, CpuPowerUnit.Text);
+        CpuPower.ToolTip = CpuPowerNow.ToolTip = $"STAPM: {Current(apu.Stapm, CpuPowerUnit.Text)} · SPL: {Current(apu.Spl, CpuPowerUnit.Text)} · FPL: {Current(apu.Fpl, CpuPowerUnit.Text)}";
+        if (saved.Profile is { CpuPower: null } legacy && (legacy.Spl != null || legacy.Fpl != null))
+            CpuPower.ToolTip += T("\nСтарые лимиты сохранены. Enter объединит все три.",
+                "\nLegacy limits retained. Press Enter to combine all three.");
+        var power = live.Power;
+        GpuPowerNow.Text = Current((power.Milliwatts ?? power.Ceiling) / 1000f, GpuPowerUnit.Text);
+        GpuPower.ToolTip = ChangeGpuPower.ToolTip = GpuPowerNow.ToolTip = power.Milliwatts.HasValue
+            ? $"{power.Minimum}–{power.Maximum} {GpuPowerUnit.Text}"
+            : T("Драйвер не сообщает ручной лимит. Показан доступный потолок мощности.",
+                "The driver does not report a manual limit. Showing the available power ceiling.");
+        ToolTipService.SetShowOnDisabled(GpuPower, true);
+        ToolTipService.SetShowOnDisabled(ChangeGpuPower, true);
         GpuNow.Text = Current(DisplayedGpuLimit, T("МГц", "MHz"));
         GpuNow.ToolTip = live.Gpu == 0 && live.GpuMaximum.HasValue
             ? T("Максимальная частота по данным драйвера. Ручной лимит снят.",
@@ -227,11 +247,11 @@ public partial class MainWindow : Window
             {
                 // Firmware power overrides are volatile. This read precedes restoring the saved profile.
                 var previous = original.Apu;
-                foreach (var field in limitFields.Values)
-                {
-                    if (field.Apu is { } limit && field.Read(profile).HasValue && CurrentLimit(field) is float value)
-                        previous = previous.With(limit, value);
-                }
+                if (profile.Temperature.HasValue) previous = previous with { Temperature = live.Apu.Temperature };
+                if (profile.CpuPower.HasValue || profile.Spl.HasValue) previous = previous with { Spl = live.Apu.Spl };
+                if (profile.CpuPower.HasValue || profile.Fpl.HasValue) previous = previous with { Fpl = live.Apu.Fpl };
+                if (profile.CpuPower.HasValue) previous = previous with { Stapm = live.Apu.Stapm };
+                if (profile.GpuPower.HasValue) original = original with { GpuMilliwatts = live.Power.Milliwatts };
                 original = original with { Apu = previous };
                 if (profile.Offset.HasValue && live.Offset is { } offset) original = original with { Offset = offset.Value };
             }
@@ -241,16 +261,32 @@ public partial class MainWindow : Window
     }
 
     private async Task<bool> Refresh(bool maintain = false, SettingsProfile? manual = null,
-        (ApuLimit Limit, float Value)? restoreApu = null, KeyboardPreset? restoreKeyboard = null)
+        RestorePoints? restore = null)
     {
         if (refreshing || closing) return false;
         refreshing = true;
-        bool interactive = manual != null || restoreApu.HasValue || restoreKeyboard != null;
+        bool interactive = restore != null || manual != null;
         bool onlyBackground = maintain && !IsVisible && !interactive;
         try
         {
             SettingsProfile? target = manual ?? (maintain ? saved.Profile?.ActiveOverrides() : null);
-            var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, restoreApu, restoreKeyboard, onlyBackground));
+            // A driver may have been unavailable at boot. Capture its limits before the first write.
+            if (maintain && target != null && saved.Original is { } original)
+            {
+                if (target.GpuPower.HasValue && original.GpuMilliwatts == null)
+                {
+                    if (live.Power.Milliwatts is int mw) original = original with { GpuMilliwatts = mw };
+                    else onlyBackground = false;
+                }
+                if (target.CpuPower.HasValue && !original.Apu.CanRestorePower)
+                {
+                    if (live.Apu.CanRestorePower)
+                        original = original with { Apu = live.Apu with { Temperature = original.Apu.Temperature } };
+                    else onlyBackground = false;
+                }
+                if (original != saved.Original && !SaveSettings(saved with { Original = original })) return false;
+            }
+            var result = await Task.Run(() => SettingsMonitor.Run(target, manual != null, onlyBackground, saved.Original, restore));
             if (!onlyBackground) live = result.State;
             hardwareRead = true;
             UpdateTrayStatus(result.Errors.Count != 0);
@@ -275,7 +311,11 @@ public partial class MainWindow : Window
 
     private float? CurrentLimit(LimitField field)
     {
-        if (field.Apu is { } limit) return live.Apu.Get(limit) is > 0 and float value ? value : null;
+        if (field.Check == ChangeTemperature) return live.Apu.Temperature;
+        if (field.Check == ChangeCpuClock) return live.Clock?.MHz == 0 ? ProcessorClock.Maximum : live.Clock?.MHz;
+        if (field.Check == ChangeCpuPower)
+            return live.Apu.CanRestorePower ? live.Apu.Spl : null;
+        if (field.Check == ChangeGpuPower) return live.Power.Milliwatts / 1000f;
         if (field.Check == ChangeOffset) return live.Offset?.Value;
         if (field.Check == ChangeGpuTemperature) return live.GpuThermal?.Target;
         return live.ClockAvailable ? DisplayedGpuLimit : null;
@@ -350,10 +390,12 @@ public partial class MainWindow : Window
         var check = field.Check;
         if (!toggled && check.IsChecked != true) return;
 
-        var (min, max) = field.Apu switch
+        var (min, max) = input switch
         {
-            ApuLimit.Temperature => (Apu.MinTemperature, Apu.MaxTemperature),
+            _ when input == Temperature => (Apu.MinTemperature, Apu.MaxTemperature),
             _ when input == GpuTemperature => (live.GpuThermal!.Value.Minimum, live.GpuThermal.Value.Maximum),
+            _ when input == CpuClock => (ProcessorClock.Minimum, ProcessorClock.Maximum),
+            _ when input == GpuPower => (live.Power.Minimum, live.Power.Maximum),
             _ when input == Offset => (live.Offset!.Value.Minimum, live.Offset.Value.Maximum),
             _ when input == Gpu => (Nvidia.MinClock, live.GpuMaximum.GetValueOrDefault()),
             _ => (Apu.MinWatts, Apu.MaxWatts)
@@ -377,7 +419,8 @@ public partial class MainWindow : Window
                 return;
             }
         }
-        if (!toggled && desired == previous) return;
+        if (!toggled && desired == previous &&
+            !(reportErrors && input == CpuPower && saved.Profile?.CpuPower == null)) return;
         QueueChange(profile => field.Write(profile, desired), desired.HasValue, success =>
         {
             if (!success && check.IsChecked == desired.HasValue)

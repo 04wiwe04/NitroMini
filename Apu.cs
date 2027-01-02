@@ -109,13 +109,13 @@ internal sealed class Apu : IDisposable
         ulong[] table = new ulong[9];
         Check(execute(handle, "ioctl_read_pm_table", [], 0, table, (nuint)table.Length, out nuint words), "PM table read");
         if (words < (nuint)table.Length) throw new InvalidDataException("Incomplete Phoenix PM table");
-        // The firmware returns pairs of 32-bit floats. All three requested fields are in the low word.
+        // The firmware returns pairs of 32-bit floats. The requested fields are in the low word.
         float? Field(int index, int minimum, int maximum)
         {
             float value = BitConverter.UInt32BitsToSingle((uint)table[index]);
             return float.IsFinite(value) && value >= minimum && value <= maximum ? value : null;
         }
-        return new ApuState(Field(8, 1, 120), Field(2, 0, 300), Field(1, 0, 300));
+        return new ApuState(Field(8, 1, 120), Field(2, 0, 300), Field(1, 0, 300), Field(0, 0, 300));
     }
 
     internal const int MinTemperature = 50, MaxTemperature = 100;
@@ -135,11 +135,47 @@ internal sealed class Apu : IDisposable
         SetFirmwareLimit(limit, value);
     }
 
+    public void SetPower(ApuState target)
+    {
+        var before = ReadLimits();
+        if (!before.CanRestorePower || !target.CanRestorePower)
+            throw new InvalidDataException(T("Нет исходных лимитов мощности", "Missing original power limits"));
+
+        var changed = new Stack<ApuLimit>();
+        try
+        {
+            foreach (var limit in ApuState.PowerLimits)
+            {
+                float value = target.Get(limit)!.Value;
+                if (Math.Abs(before.Get(limit)!.Value - value) < 0.001f) continue;
+                changed.Push(limit);
+                Restore(limit, value);
+            }
+            var after = ReadLimits();
+            if (ApuState.PowerLimits.Any(limit => after.Get(limit) is not float value ||
+                Math.Abs(value - target.Get(limit)!.Value) > 0.1f))
+                throw new InvalidOperationException(T("SMU не подтвердил лимиты", "SMU did not confirm the limits"));
+        }
+        catch (Exception error)
+        {
+            List<Exception> failures = [error];
+            foreach (var limit in changed)
+            {
+                try { Restore(limit, before.Get(limit)!.Value); }
+                catch (Exception ex) { failures.Add(ex); }
+            }
+            if (failures.Count > 1)
+                throw new AggregateException(T("Не удалось вернуть все лимиты", "Could not roll back all limits"), failures);
+            throw;
+        }
+    }
+
     private void SetFirmwareLimit(ApuLimit limit, float value)
     {
         var (mp1, rsmu) = limit switch
         {
             ApuLimit.Temperature => (0x19u, 0u),
+            ApuLimit.Stapm => (0x14u, 0x31u),
             ApuLimit.Spl => (0x16u, 0x33u),
             ApuLimit.Fpl => (0x15u, 0x32u),
             _ => throw new ArgumentOutOfRangeException(nameof(limit))
@@ -190,23 +226,33 @@ internal sealed class Apu : IDisposable
     public void Dispose() => handle.Dispose();
 }
 
-internal enum ApuLimit { Temperature, Spl, Fpl }
+internal enum ApuLimit { Temperature, Spl, Fpl, Stapm }
 
-internal readonly record struct ApuState(float? Temperature, float? Spl, float? Fpl)
+internal readonly record struct ApuState(float? Temperature, float? Spl, float? Fpl, float? Stapm = null)
 {
+    public static readonly ApuLimit[] PowerLimits = [ApuLimit.Spl, ApuLimit.Fpl, ApuLimit.Stapm];
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanRestorePower => Spl is > 0 and <= 150 && Fpl is > 0 and <= 150 && Stapm is > 0 and <= 150;
+
     public float? Get(ApuLimit limit) => limit switch
     {
         ApuLimit.Temperature => Temperature,
         ApuLimit.Spl => Spl,
         ApuLimit.Fpl => Fpl,
+        ApuLimit.Stapm => Stapm,
         _ => throw new ArgumentOutOfRangeException(nameof(limit))
     };
 
-    public ApuState With(ApuLimit limit, float? value) => limit switch
+    public ApuState Capture(ApuState current, SettingsProfile before, bool temperature)
     {
-        ApuLimit.Temperature => this with { Temperature = value },
-        ApuLimit.Spl => this with { Spl = value },
-        ApuLimit.Fpl => this with { Fpl = value },
-        _ => throw new ArgumentOutOfRangeException(nameof(limit))
-    };
+        if (temperature && current.Temperature is > 0 and <= 100)
+            return this with { Temperature = current.Temperature };
+
+        // Preserve the original value for each limit already overridden by an older profile.
+        var power = new ApuState(Temperature, before.Spl.HasValue ? Spl : current.Spl,
+            before.Fpl.HasValue ? Fpl : current.Fpl, current.Stapm);
+        if (!temperature && power.CanRestorePower) return power;
+        throw new InvalidOperationException(T("Не удалось прочитать исходные лимиты CPU.",
+            "Could not read the original CPU limits."));
+    }
 }

@@ -27,17 +27,27 @@ public partial class MainWindow
             string? missing = null;
             if (apply)
             {
-                if (field?.Apu is { } limit && !active)
+                if (field?.Check == ChangeCpuClock && !active)
+                    original = original with { Clock = await Task.Run(ProcessorClock.Read) };
+                if (field?.Check == ChangeGpuPower && !active)
                 {
-                    float? value = await Task.Run(() =>
+                    var baseline = await Task.Run(() =>
+                    {
+                        using var gpu = new Nvidia();
+                        return gpu.ReadPower().Milliwatts;
+                    });
+                    if (baseline == null) throw new InvalidOperationException(T("Лимит GPU недоступен", "GPU power limit unavailable"));
+                    original = original with { GpuMilliwatts = baseline };
+                }
+                if ((field?.Check == ChangeCpuPower && before.CpuPower == null) ||
+                    (field?.Check == ChangeTemperature && !active))
+                {
+                    var baseline = await Task.Run(() =>
                     {
                         using var apu = new Apu();
-                        return apu.ReadLimits().Get(limit);
+                        return apu.ReadLimits();
                     });
-                    if (value is not > 0)
-                        throw new InvalidOperationException(T("Не удалось прочитать исходный лимит APU.",
-                            "Could not read the original APU limit."));
-                    original = original with { Apu = original.Apu.With(limit, value) };
+                    original = original with { Apu = original.Apu.Capture(baseline, before, field.Check == ChangeTemperature) };
                 }
                 if (field?.Check == ChangeOffset && !active)
                 {
@@ -60,6 +70,32 @@ public partial class MainWindow
                 if (original != (saved.Original ?? RestorePoints.Empty) && !SaveSettings(saved with { Original = original })) return;
                 if (!await Refresh(manual: edit(SettingsProfile.Empty))) return;
             }
+            else if (field?.Check == ChangeCpuClock && active)
+            {
+                if (original.Clock == null || !await Refresh(restore: RestorePoints.Empty with { Clock = original.Clock })) return;
+                original = original with { Clock = null };
+            }
+            else if (field?.Check == ChangeGpuPower && active)
+            {
+                if (original.GpuMilliwatts == null ||
+                    !await Refresh(restore: RestorePoints.Empty with { GpuMilliwatts = original.GpuMilliwatts })) return;
+                original = original with { GpuMilliwatts = null };
+            }
+            else if (field?.Check == ChangeCpuPower && active)
+            {
+                var power = original.Apu with { Temperature = null };
+                if (before.CpuPower == null)
+                {
+                    power = new(null, before.Spl.HasValue ? power.Spl : null, before.Fpl.HasValue ? power.Fpl : null);
+                    if (before.Spl.HasValue && power.Spl == null || before.Fpl.HasValue && power.Fpl == null)
+                        missing = T("Для восстановления лимитов перезагрузите ноутбук.",
+                            "Restart the laptop to restore the power limits.");
+                }
+                else if (!power.CanRestorePower)
+                    throw new InvalidOperationException(T("Нет исходных лимитов CPU", "Original CPU power limits unavailable"));
+                if (power != default && !await Refresh(restore: RestorePoints.Empty with { Apu = power })) return;
+                original = original with { Apu = new(original.Apu.Temperature, null, null) };
+            }
             else if (field?.Check == ChangeOffset && active)
             {
                 if (!await Refresh(manual: SettingsProfile.Empty with { Offset = original.Offset ?? 0 })) return;
@@ -69,12 +105,12 @@ public partial class MainWindow
             {
                 if (!await Refresh(manual: field.Write(SettingsProfile.Empty, 0))) return;
             }
-            else if (field?.Apu is { } limit && active)
+            else if (field?.Check == ChangeTemperature && active)
             {
-                if (original.Apu.Get(limit) is float value)
+                if (original.Apu.Temperature is float value)
                 {
-                    if (!await Refresh(restoreApu: (limit, value))) return;
-                    original = original with { Apu = original.Apu.With(limit, null) };
+                    if (!await Refresh(restore: RestorePoints.Empty with { Apu = new(value, null, null) })) return;
+                    original = original with { Apu = original.Apu with { Temperature = null } };
                 }
                 else missing = T("Старая версия не сохранила исходный лимит APU. Перезагрузи ноутбук, чтобы прошивка вернула штатный лимит.",
                     "The previous version did not record the original APU limit. Restart the laptop to restore the firmware limit.");
@@ -83,7 +119,7 @@ public partial class MainWindow
             {
                 if (original.Keyboard is { IsValid: true } baseline)
                 {
-                    if (!await Refresh(restoreKeyboard: baseline)) return;
+                    if (!await Refresh(restore: RestorePoints.Empty with { Keyboard = baseline })) return;
                     original = original with { Keyboard = null };
                 }
                 else missing = T("Старая версия не сохранила прежнюю подсветку. После снятия галочки её можно задать заново.",
