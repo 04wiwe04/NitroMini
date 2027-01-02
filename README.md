@@ -1,6 +1,6 @@
 # Nitro Mini
 
-Set CPU power, clock and temperature limits, tune GPU clocks and temperature, choose a cooling profile, and control battery charging and keyboard lighting on the Acer Nitro AN16-41.
+Tune CPU and GPU settings, cooling, battery charging and keyboard lighting on the Acer Nitro AN16-41.
 
 **Windows x64** · **English and Russian** · **Administrator required**
 
@@ -8,10 +8,10 @@ Set CPU power, clock and temperature limits, tune GPU clocks and temperature, ch
 
 Requires the Ryzen 7 7840HS and RTX 4070 Laptop GPU. Install [PawnIO](https://pawnio.eu) for CPU power and temperature controls.
 
-> [!NOTE]
-> The source preview below shows sample values. The CPU clock cap applies on AC power. Unstable clock offsets can cause crashes.
+> [!WARNING]
+> Unstable GPU clock offsets can cause crashes. The CPU clock cap applies only on AC power.
 
-![Nitro Mini showing CPU and GPU limits, charging, cooling and lighting](docs/nitromini.png)
+![Nitro Mini with sample settings](docs/nitromini.png)
 
 ## Build from source
 
